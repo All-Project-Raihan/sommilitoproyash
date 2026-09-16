@@ -25,6 +25,9 @@ if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 BUCKET = "member-photos"
 SITE_BUCKET = "site-assets"
+DOCUMENT_BUCKET = "site-documents"
+CONSTITUTION_KEY = "constitution"
+CONSTITUTION_MAX_BYTES = 15 * 1024 * 1024
 MONTHS = ["January", "February", "March", "April", "May", "June",
           "July", "August", "September", "October", "November", "December"]
 
@@ -59,6 +62,82 @@ def ensure_bucket(bucket_name=BUCKET, public=True):
 
 def ensure_site_bucket():
     return ensure_bucket(SITE_BUCKET, public=True)
+
+
+def ensure_document_bucket():
+    """Ensure the private document bucket exists for member-only files."""
+    return ensure_bucket(DOCUMENT_BUCKET, public=False)
+
+
+def get_constitution_document():
+    """Return the stored constitution document metadata, or None if unavailable."""
+    try:
+        rows = (supabase.table("site_documents").select("*")
+                .eq("document_key", CONSTITUTION_KEY).limit(1).execute().data or [])
+        return rows[0] if rows else None
+    except Exception:
+        return None
+
+
+def _constitution_filename(name):
+    name = os.path.basename((name or "").strip())
+    if not name.lower().endswith(".pdf"):
+        name = (name or "somiti-gothontro") + ".pdf"
+    return name[:180]
+
+
+def upload_constitution(file):
+    """Upload/replace the constitution PDF in the dedicated private bucket."""
+    if not file or not file.filename:
+        raise ValueError("একটি PDF ফাইল নির্বাচন করুন।")
+    filename = _constitution_filename(file.filename)
+    if not filename.lower().endswith(".pdf"):
+        raise ValueError("শুধুমাত্র PDF ফাইল গ্রহণ করা হবে।")
+    data = file.read()
+    if not data:
+        raise ValueError("PDF ফাইলটি খালি।")
+    if len(data) > CONSTITUTION_MAX_BYTES:
+        raise ValueError("PDF ফাইলের আকার সর্বোচ্চ 15 MB হতে পারবে।")
+    path = "constitution/constitution.pdf"
+    ensure_document_bucket()
+    supabase.storage.from_(DOCUMENT_BUCKET).upload(
+        path, data, {"content-type": "application/pdf", "upsert": "true"}
+    )
+    payload = {
+        "document_key": CONSTITUTION_KEY,
+        "file_name": filename,
+        "storage_path": path,
+        "mime_type": "application/pdf",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    supabase.table("site_documents").upsert(payload, on_conflict="document_key").execute()
+    return payload
+
+
+def remove_constitution():
+    """Remove the constitution PDF from Storage and metadata table."""
+    doc = get_constitution_document()
+    if doc and doc.get("storage_path"):
+        try:
+            supabase.storage.from_(DOCUMENT_BUCKET).remove([doc["storage_path"]])
+        except Exception:
+            app.logger.exception("Constitution storage remove failed")
+    try:
+        supabase.table("site_documents").delete().eq("document_key", CONSTITUTION_KEY).execute()
+    except Exception:
+        app.logger.exception("Constitution metadata remove failed")
+        raise
+
+
+def constitution_bytes():
+    doc = get_constitution_document()
+    if not doc or not doc.get("storage_path"):
+        abort(404)
+    try:
+        return doc, supabase.storage.from_(DOCUMENT_BUCKET).download(doc["storage_path"])
+    except Exception:
+        app.logger.exception("Constitution download failed")
+        abort(404)
 
 
 def members_all():
@@ -610,6 +689,16 @@ def index():
     """Public home page plus private financial dashboard after login."""
     all_notices = (supabase.table("notices").select("*")
                    .order("pinned", desc=True).order("created_at", desc=True).execute().data or [])
+    now_utc = datetime.now(timezone.utc)
+    for n in all_notices:
+        try:
+            raw = str(n.get("created_at") or "").replace("Z", "+00:00")
+            created = datetime.fromisoformat(raw)
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            n["is_new"] = (now_utc - created).total_seconds() <= 7 * 24 * 3600
+        except Exception:
+            n["is_new"] = False
     public_notices = [n for n in all_notices if (n.get("audience") or "public") == "public"]
     member_notices = [n for n in all_notices if (n.get("audience") or "public") == "member"]
     site_content = get_site_content()
@@ -673,7 +762,8 @@ def index():
                            dashboard=dashboard, site_content=site_content,
                            public_notices=public_notices, member_notices=member_notices,
                            committee=committee, meetings=meetings,
-                           public_gallery=public_gallery, member_gallery=member_gallery)
+                           public_gallery=public_gallery, member_gallery=member_gallery,
+                           constitution=get_constitution_document())
 
 
 @app.route("/member/<int:member_id>")
@@ -717,7 +807,8 @@ def member(member_id):
                            bank_balance=bank_balance(), fdrs=fdrs, dps=dps,
                            total_fdr=total_fdr, total_dps_installment=total_dps_installment,
                            committee=committee_all(), meetings=meetings_all(),
-                           member_gallery=gallery_all("member"), site_content=get_site_content())
+                           member_gallery=gallery_all("member"), site_content=get_site_content(),
+                           constitution=get_constitution_document())
 
 
 
@@ -1003,7 +1094,8 @@ def admin():
                            fdr_total=current_fdr_total, dps_installment_total=current_dps_installment_total,
                            dps_paid_total=current_dps_paid_total, investment_settings=current_investments,
                            committee=committee_all(), meetings=meetings_all(),
-                           public_gallery=gallery_all("public"), member_gallery=gallery_all("member"))
+                           public_gallery=gallery_all("public"), member_gallery=gallery_all("member"),
+                           constitution=get_constitution_document())
 
 
 @app.route("/admin/report/csv")
@@ -1727,6 +1819,45 @@ def admin_gallery_delete(photo_id):
     supabase.table("gallery_photos").delete().eq("id",photo_id).execute()
     flash("Gallery ছবি মুছে ফেলা হয়েছে।","ok")
     return redirect(url_for("admin"))
+
+
+@app.route("/constitution/view")
+@member_required
+def view_constitution():
+    doc, data = constitution_bytes()
+    return send_file(io.BytesIO(data), mimetype="application/pdf", as_attachment=False, download_name=doc.get("file_name") or "gothontro.pdf")
+
+
+@app.route("/constitution/download")
+@member_required
+def download_constitution():
+    doc, data = constitution_bytes()
+    return send_file(io.BytesIO(data), mimetype="application/pdf", as_attachment=True, download_name=doc.get("file_name") or "gothontro.pdf")
+
+
+@app.route("/admin/constitution/upload", methods=["POST"])
+@admin_required
+def admin_constitution_upload():
+    try:
+        upload_constitution(request.files.get("constitution_pdf"))
+        flash("সমিতির গঠনতন্ত্র PDF সফলভাবে Save/Replace হয়েছে।", "ok")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    except Exception:
+        app.logger.exception("Constitution upload failed")
+        flash("গঠনতন্ত্র PDF upload করা যায়নি। v6.6.6 migration SQL Run হয়েছে কি না নিশ্চিত করুন।", "error")
+    return redirect(url_for("admin") + "#setting-constitution")
+
+
+@app.route("/admin/constitution/remove", methods=["POST"])
+@admin_required
+def admin_constitution_remove():
+    try:
+        remove_constitution()
+        flash("সমিতির গঠনতন্ত্র PDF সফলভাবে সরানো হয়েছে।", "ok")
+    except Exception:
+        flash("গঠনতন্ত্র PDF সরানো যায়নি।", "error")
+    return redirect(url_for("admin") + "#setting-constitution")
 
 
 @app.route("/admin/site-assets", methods=["POST"])

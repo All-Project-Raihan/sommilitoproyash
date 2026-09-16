@@ -1,3 +1,9 @@
+
+## Version 6.6.6
+- Member Page-এ public notice board নেই; member notice behaviour অপরিবর্তিত।
+- Dedicated private Supabase Storage bucket-এ Constitution PDF upload/replace/remove এবং member-only view/download route যোগ হয়েছে।
+- Institutional visual refinement: refined watermark, translucent panels, quick access cards, gallery lightbox, meeting timeline এবং NEW/pinned notice presentation।
+- Supabase: `v6.6.6_supabase_migration.sql` একবার Run করতে হবে।
 # সম্মিলিত প্রয়াস — Version 6.5
 
 ## V6.5 updates
