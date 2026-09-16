@@ -712,7 +712,8 @@ th{
   .auth-links{flex-direction:column;gap:8px}
 }
 
-/* v6.6.5 — visible watermark background + accessible button system */
+/* v6.6.7 — foreground watermark: image sits above content at very low opacity,
+   blended with the page so text and panels stay fully readable. */
 body.site-home, body.private-area, body.auth-page{
   position:relative;
   isolation:isolate;
@@ -720,28 +721,32 @@ body.site-home, body.private-area, body.auth-page{
   background-image:none;
 }
 
-/* Fixed watermark layer: remains visible while the page scrolls, including mobile. */
+/* Watermark layer sits on top of the whole page (fixed, so it stays put while
+   scrolling), but is click-through and low-opacity so it never competes with
+   text or buttons underneath. */
 body.site-home::before,
 body.private-area::before,
 body.auth-page::before{
   content:"";
   position:fixed;
   inset:0;
-  z-index:-1;
+  z-index:999;
   pointer-events:none;
   background-image:var(--site-bg-image);
-  background-size:cover;
+  background-size:min(70vw,720px);
   background-position:center center;
   background-repeat:no-repeat;
-  opacity:.13;
+  opacity:.08;
+  mix-blend-mode:multiply;
 }
 
-/* Keep the content surfaces slightly translucent so the watermark is visible without hurting readability. */
+/* Content surfaces stay fully solid — the watermark is above them now, not
+   behind, so there's no need to make panels translucent for it to show. */
 .site-home .panel,
 .private-area .panel,
 .site-home .notice-board,
 .private-area .notice-board{
-  background-color:rgba(255,255,255,.93);
+  background-color:#fff;
 }
 .site-home .hero{
   background:linear-gradient(135deg,rgba(255,255,255,.95),rgba(239,246,255,.92));
@@ -973,19 +978,11 @@ button.toggle.due,
 .quick-card small{display:block;color:#64748b;font-weight:600;font-size:.78rem;margin-left:auto;text-align:right}
 
 body.site-home::before,body.private-area::before,body.auth-page::before{
-  opacity:.12;
-  filter:blur(1.5px) saturate(.84) contrast(.97);
-  transform:scale(1.012);
-  background-image:linear-gradient(rgba(241,245,249,.18),rgba(241,245,249,.18)),var(--site-bg-image);
+  transform:scale(1);
 }
-.site-home .panel,.private-area .panel,.site-home .notice-board,.private-area .notice-board{
-  background-color:rgba(255,255,255,.89);
-  backdrop-filter:blur(5px);
-}
-.site-home .hero{background:linear-gradient(135deg,rgba(255,255,255,.93),rgba(239,246,255,.86))}
+.site-home .hero{background:linear-gradient(135deg,#fff,#eff6ff)}
 .site-home .info-grid>div,.private-area .info-grid>div,.site-home .cards>div,.private-area .cards>div{
-  background-color:rgba(255,255,255,.91);
-  backdrop-filter:blur(4px);
+  background-color:#fff;
 }
 
 .new-badge{

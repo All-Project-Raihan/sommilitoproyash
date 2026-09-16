@@ -589,6 +589,16 @@ def get_site_content():
         return defaults
 
 
+@app.context_processor
+def inject_site_content():
+    """Make site_content (including background image URLs) available to every
+    template automatically, even routes that don't explicitly pass it."""
+    try:
+        return {"site_content": get_site_content()}
+    except Exception:
+        return {"site_content": {}}
+
+
 def save_site_content(home_title, purpose_title, purpose_text):
     values = {"home_title": home_title.strip()[:150], "home_purpose_title": purpose_title.strip()[:150], "home_purpose_text": purpose_text.strip()[:2000]}
     for key, value in values.items():
