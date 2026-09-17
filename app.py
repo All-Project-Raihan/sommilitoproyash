@@ -806,6 +806,17 @@ def member(member_id):
     grand_paid, grand_arrear, grand_down = yearly_member_totals(
         member_id, m, years=years, records=all_records, settings=settings
     )
+    member_year_summaries = []
+    for y in years:
+        y_i = int(y)
+        y_setting = settings.get(y_i) or default_annual_setting(y_i)
+        y_rec = all_records.get((y_i, member_id), {
+            "year": y_i, "member_id": member_id, "payments": [False] * 12,
+            "down_payment_1": 0, "down_payment_2": 0,
+            "down_payment_1_paid": False, "down_payment_2_paid": False
+        })
+        y_paid, y_arrear, _y_down = stats(y_rec, m, y_setting)
+        member_year_summaries.append({"year": y_i, "paid": y_paid, "arrear": y_arrear})
     fdrs = fdr_investments()
     dps = dps_accounts()
     total_fdr = sum(float(x.get("amount") or 0) for x in fdrs)
@@ -813,6 +824,7 @@ def member(member_id):
     return render_template("member.html", member=m, record=r, months=MONTHS, years=years,
                            year=year, paid=paid, arrear=arrear, down=down,
                            grand_paid=grand_paid, grand_arrear=grand_arrear, grand_down=grand_down,
+                           member_year_summaries=member_year_summaries,
                            setting=setting, admin=session.get("admin", False), comments=comments_for(member_id),
                            bank_balance=bank_balance(), fdrs=fdrs, dps=dps,
                            total_fdr=total_fdr, total_dps_installment=total_dps_installment,
