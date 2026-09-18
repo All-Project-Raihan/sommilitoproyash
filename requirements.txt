@@ -4,3 +4,4 @@ supabase==2.18.1
 gunicorn
 python-dotenv
 Pillow==11.3.0
+APScheduler==3.10.4

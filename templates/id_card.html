@@ -1,0 +1,18 @@
+<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>আইডি কার্ড — {{member.name}}</title><link rel="stylesheet" href="/static/style.css"></head>
+<body class="private-area" style="--site-bg-image:url('{{ site_content.private_background_url|e if site_content is defined else "" }}');">
+<header class="print-actions"><a class="brand" href="/"><img src="/static/logo.svg" alt="সম্মিলিত প্রয়াস"></a><nav><a href="/member/{{member.id}}"><img class="nav-home-icon" src="/static/house.svg" alt="">প্রোফাইলে ফিরুন</a><a href="/logout">Logout</a></nav></header>
+<main>
+<div class="panel print-actions"><h2>🎫 আমার মেম্বারশিপ আইডি কার্ড</h2><p class="note">এই কার্ডটি প্রিন্ট বা PDF হিসেবে সেভ করতে ব্রাউজারের Print অপশন ব্যবহার করুন (Ctrl+P / Cmd+P)।</p><button class="button" onclick="window.print()">🖨 Print / Save as PDF</button></div>
+<div class="id-card-wrap">
+  <div class="id-card">
+    <div class="id-card-org">সম্মিলিত প্রয়াস</div>
+    {% if member.photo %}<img src="{{member.photo}}" class="id-card-photo" alt="{{member.name}}">{% else %}<div class="avatar" style="margin:0 auto 10px">{{member.id}}</div>{% endif %}
+    <h2>{{member.name}}</h2>
+    <p>সদস্য নং: {{'%02d'|format(member.id)}}</p>
+    <p>মোবাইল: {{member.phone or '—'}}</p>
+    <p>Blood Group: {{member.blood_group or '—'}}</p>
+    <div class="id-card-qr"><img src="{{qr_url}}" alt="QR Code"></div>
+  </div>
+</div>
+</main>
+</body></html>

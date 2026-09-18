@@ -1,6 +1,7 @@
+@import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap');
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;font-family:Arial,'Noto Sans Bengali',sans-serif;background:#f5f8fc;color:#172033;line-height:1.55}
+body{margin:0;font-family:'Hind Siliguri',Arial,'Noto Sans Bengali',sans-serif;background:#f5f8fc;color:#172033;line-height:1.55}
 
 header{
   background:linear-gradient(135deg,#1d4ed8,#0f766e);
@@ -777,9 +778,17 @@ html[data-theme="dark"] .comment,
 html[data-theme="dark"] .admin-notice,
 html[data-theme="dark"] .meeting-item,
 html[data-theme="dark"] .document-admin-card,
-html[data-theme="dark"] .document-meta{
+html[data-theme="dark"] .document-meta,
+html[data-theme="dark"] .month-checks label,
+html[data-theme="dark"] .member-list-item,
+html[data-theme="dark"] .gallery-card,
+html[data-theme="dark"] .gallery-admin-grid>div,
+html[data-theme="dark"] .notice.pinned,
+html[data-theme="dark"] .auth-card{
   background-color:#1e293b!important;color:#e2e8f0;border-color:#334155
 }
+html[data-theme="dark"] .member-list-item strong,
+html[data-theme="dark"] .member-financial-summary span{color:#e2e8f0}
 html[data-theme="dark"] .site-home .hero{background:linear-gradient(135deg,#1e293b,#0f172a)}
 html[data-theme="dark"] table{color:#e2e8f0}
 html[data-theme="dark"] th,html[data-theme="dark"] td{border-color:#334155!important}
@@ -1100,12 +1109,16 @@ body.site-home::before,body.private-area::before,body.auth-page::before{
 .gallery-card{cursor:zoom-in;background:rgba(255,255,255,.90);backdrop-filter:blur(3px);transition:transform .16s ease,box-shadow .16s ease}
 .gallery-card:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(15,23,42,.10)}
 .gallery-lightbox[hidden]{display:none!important}
-.gallery-lightbox{position:fixed;inset:0;z-index:100;background:rgba(15,23,42,.78);display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:24px}
-.gallery-lightbox figure{margin:0;text-align:center;min-width:0}
+.gallery-lightbox{position:fixed;inset:0;z-index:100;background:rgba(15,23,42,.78);display:flex;align-items:center;justify-content:center;padding:24px}
+.gallery-lightbox figure{margin:0;text-align:center;min-width:0;max-width:100%}
 .gallery-lightbox img{display:block;max-width:min(88vw,1200px);max-height:78vh;width:auto;height:auto;margin:0 auto;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.28)}
 .gallery-lightbox figcaption{color:#fff;margin-top:10px;font-weight:700}
 .gallery-lightbox button{width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;font-size:1.8rem;line-height:1;background:rgba(255,255,255,.94)!important;color:#17324d!important;border-color:rgba(255,255,255,.8)!important}
 .gallery-lightbox .lightbox-close{position:absolute;right:16px;top:16px}
+.gallery-lightbox .lightbox-prev,
+.gallery-lightbox .lightbox-next{position:absolute;top:50%;transform:translateY(-50%)}
+.gallery-lightbox .lightbox-prev{left:16px}
+.gallery-lightbox .lightbox-next{right:16px}
 body.lightbox-open{overflow:hidden}
 
 @media(max-width:900px){
@@ -1115,10 +1128,87 @@ body.lightbox-open{overflow:hidden}
   .quick-access{grid-template-columns:1fr}
   .quick-card{min-height:64px}
   .quick-card small{font-size:.74rem}
-  .gallery-lightbox{padding:14px 8px;grid-template-columns:36px minmax(0,1fr) 36px}
+  .gallery-lightbox{padding:14px 8px}
   .gallery-lightbox img{max-width:92vw;max-height:72vh}
   .gallery-lightbox button{width:36px;height:36px;min-height:36px;font-size:1.45rem}
   .gallery-lightbox .lightbox-close{right:8px;top:8px}
+  .gallery-lightbox .lightbox-prev{left:8px}
+  .gallery-lightbox .lightbox-next{right:8px}
   .meeting-list{padding-left:14px}
   .meeting-item:before{left:-15px}
+}
+
+/* ===================== "WOW" visual upgrade ===================== */
+
+/* Scroll-reveal: sections fade + slide up into view as the user scrolls. */
+.reveal{opacity:0;transform:translateY(22px);transition:opacity .7s ease,transform .7s ease}
+.reveal.in-view{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}}
+
+/* Animated stat counters in the hero section. */
+.hero-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:18px}
+.hero-stat{background:rgba(255,255,255,.72);border:1px solid rgba(148,163,184,.28);border-radius:16px;padding:16px 12px;text-align:center;backdrop-filter:blur(6px)}
+.hero-stat b{display:block;font-size:1.9rem;font-weight:800;color:#0f766e;line-height:1.15}
+.hero-stat span{display:block;font-size:.82rem;color:#334155;font-weight:600;margin-top:4px}
+html[data-theme="dark"] .hero-stat{background:rgba(30,41,59,.72);border-color:#334155}
+html[data-theme="dark"] .hero-stat span{color:#94a3b8}
+
+/* Hero background slideshow (crossfading public gallery photos). */
+.hero{position:relative;overflow:hidden;isolation:isolate}
+.hero-slideshow{position:absolute;inset:0;z-index:0}
+.hero-slide{position:absolute;inset:0;background-size:cover;background-position:center;opacity:0;transition:opacity 1.8s ease}
+.hero-slide.active{opacity:1}
+.hero-slideshow::after{content:"";position:absolute;inset:0;background:linear-gradient(135deg,rgba(255,255,255,.90),rgba(240,249,255,.86))}
+html[data-theme="dark"] .hero-slideshow::after{background:linear-gradient(135deg,rgba(15,23,42,.90),rgba(15,23,42,.82))}
+.hero-content{position:relative;z-index:1}
+
+/* Circular progress ring (member payment progress). */
+.progress-ring-wrap{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.progress-ring{flex:0 0 auto}
+.progress-ring circle{fill:none;stroke-linecap:round}
+.progress-ring .ring-track{stroke:#e2e8f0}
+.progress-ring .ring-fill{stroke:#16a34a;transition:stroke-dashoffset 1s ease}
+html[data-theme="dark"] .progress-ring .ring-track{stroke:#334155}
+.progress-ring-label{position:relative}
+.progress-ring-text{font-size:1.5rem;font-weight:800;fill:#172033}
+html[data-theme="dark"] .progress-ring-text{fill:#e2e8f0}
+
+/* Time-based personal greeting on the member page. */
+.member-greeting{font-size:1.05rem;font-weight:700;color:#0f766e;margin:0 0 6px}
+
+/* Zero-arrear streak badge. */
+.streak-badge{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:6px 12px;border-radius:999px;background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#78350f;font-weight:800;font-size:.85rem;box-shadow:0 3px 10px rgba(245,158,11,.35)}
+
+/* Nominee flip card. */
+.flip-card{perspective:1200px;cursor:pointer}
+.flip-card-inner{position:relative;width:100%;min-height:260px;transition:transform .7s cubic-bezier(.4,.2,.2,1);transform-style:preserve-3d}
+.flip-card.flipped .flip-card-inner{transform:rotateY(180deg)}
+.flip-card-front,.flip-card-back{position:absolute;inset:0;backface-visibility:hidden;border-radius:16px;padding:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px}
+.flip-card-front{background:linear-gradient(135deg,#eff6ff,#f0fdfa);border:1px solid #dbe4f0}
+.flip-card-back{background:linear-gradient(135deg,#0f766e,#155e75);color:#fff;transform:rotateY(180deg)}
+.flip-card-hint{font-size:.78rem;color:#64748b;margin-top:4px}
+html[data-theme="dark"] .flip-card-front{background:linear-gradient(135deg,#1e293b,#111c30);border-color:#334155;color:#e2e8f0}
+
+/* Milestone / timeline section (reuses .meeting-list dotted line pattern). */
+.milestone-list{position:relative;padding-left:22px}
+.milestone-list:before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:2px;background:#dbe4f0}
+.milestone-item{position:relative;background:rgba(248,250,252,.85);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.milestone-item:before{content:"";position:absolute;left:-21px;top:16px;width:11px;height:11px;border-radius:50%;background:#0f766e;border:3px solid #e6fffb;box-shadow:0 0 0 1px #99f6e4}
+.milestone-item strong{display:block;color:#0f766e;font-size:.82rem;font-weight:800}
+html[data-theme="dark"] .milestone-item{background-color:#1e293b!important;color:#e2e8f0;border-color:#334155}
+
+/* Membership ID card (also used as a print layout). */
+.id-card-wrap{display:flex;justify-content:center;padding:20px 0}
+.id-card{width:340px;max-width:100%;border-radius:18px;padding:22px;background:linear-gradient(135deg,#0f766e,#155e75);color:#fff;box-shadow:0 16px 40px rgba(15,23,42,.28);text-align:center}
+.id-card img.id-card-photo{width:96px;height:96px;object-fit:cover;border-radius:50%;border:3px solid rgba(255,255,255,.8);margin-bottom:10px}
+.id-card h2{margin:4px 0 0;font-size:1.2rem}
+.id-card p{margin:2px 0;font-size:.86rem;opacity:.92}
+.id-card .id-card-qr{background:#fff;border-radius:10px;padding:8px;margin-top:14px;display:inline-block}
+.id-card .id-card-qr img{display:block;width:130px;height:130px}
+.id-card-org{font-weight:800;letter-spacing:.04em;font-size:.85rem;opacity:.92;text-transform:uppercase;margin-bottom:10px}
+@media print{
+  body.private-area{background:#fff!important}
+  header,.print-actions,.back-to-top{display:none!important}
+  .id-card{box-shadow:none;color:#0f172a;background:#fff;border:2px solid #0f766e}
+  .id-card .id-card-org,.id-card h2,.id-card p{color:#0f172a}
 }

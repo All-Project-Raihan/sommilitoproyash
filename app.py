@@ -5,10 +5,13 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from supabase import create_client, Client
 import os
 from dotenv import load_dotenv
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
 import csv
 import io
 import json
+import smtplib
+from email.mime.text import MIMEText
+from urllib.parse import quote
 from PIL import Image
 load_dotenv()
 app = Flask(__name__)
@@ -599,6 +602,199 @@ def inject_site_content():
         return {"site_content": {}}
 
 
+# ---------------------------------------------------------------------------
+# Email payment reminders.
+# Reuses the same generic site_settings key/value table as get_site_content()
+# above, so no new database table or migration is needed.
+# ---------------------------------------------------------------------------
+
+REMINDER_DEFAULTS = {"reminder_enabled": "0", "reminder_day": "10", "reminder_last_sent": "",
+                     "congrats_enabled": "1"}
+
+
+def get_reminder_settings():
+    try:
+        rows = (supabase.table("site_settings").select("key,value")
+                .in_("key", list(REMINDER_DEFAULTS.keys())).execute().data or [])
+        values = {r.get("key"): r.get("value", "") for r in rows}
+    except Exception:
+        values = {}
+    merged = {k: values.get(k) or v for k, v in REMINDER_DEFAULTS.items()}
+    return {
+        "enabled": merged["reminder_enabled"] == "1",
+        "day": max(1, min(28, int(merged["reminder_day"] or 10))),
+        "last_sent": merged["reminder_last_sent"],
+        "congrats_enabled": merged["congrats_enabled"] == "1",
+    }
+
+
+def set_reminder_setting(key, value):
+    now = datetime.now(timezone.utc).isoformat()
+    supabase.table("site_settings").upsert(
+        {"key": key, "value": str(value), "updated_at": now}, on_conflict="key"
+    ).execute()
+
+
+def _members_with_arrear_status():
+    """Shared lookup: for every active member with a Personal Email, compute
+    their all-time paid/arrear totals once. Used by both the overdue-reminder
+    list and the zero-arrear congratulations list."""
+    years = years_all()
+    if not years:
+        return []
+    members = [m for m in members_all() if m.get("active", True) and (m.get("personal_email") or "").strip()]
+    if not members:
+        return []
+    all_records = records_for_years(years)
+    try:
+        settings = annual_settings_all(years)
+    except Exception:
+        settings = {}
+    result = []
+    for m in members:
+        grand_paid, grand_arrear, _grand_down = yearly_member_totals(
+            m["id"], m, years=years, records=all_records, settings=settings
+        )
+        result.append({"member": m, "email": m["personal_email"].strip(),
+                        "paid": grand_paid, "arrear": grand_arrear})
+    return result
+
+
+def overdue_members_for_reminder():
+    """Active members with a Personal Email and a positive all-time arrear."""
+    return [row for row in _members_with_arrear_status() if row["arrear"] > 0]
+
+
+def fully_paid_members_for_congrats():
+    """Active members with a Personal Email, some payment history, and zero
+    all-time arrear — eligible for a "thank you / all paid up" email."""
+    return [row for row in _members_with_arrear_status() if row["arrear"] <= 0 and row["paid"] > 0]
+
+
+def _smtp_config():
+    host = os.environ.get("SMTP_HOST", "").strip()
+    user = os.environ.get("SMTP_USER", "").strip()
+    password = os.environ.get("SMTP_PASSWORD", "").strip()
+    if not (host and user and password):
+        return None
+    return {
+        "host": host,
+        "port": int(os.environ.get("SMTP_PORT", "587") or 587),
+        "user": user,
+        "password": password,
+        "from_email": os.environ.get("SMTP_FROM_EMAIL", user).strip() or user,
+        "from_name": os.environ.get("SMTP_FROM_NAME", "সম্মিলিত প্রয়াস").strip(),
+    }
+
+
+def _send_one_reminder_email(cfg, smtp, to_email, member_name, arrear_amount):
+    body = (
+        f"প্রিয় {member_name},\n\n"
+        f"সম্মিলিত প্রয়াস সমিতির হিসাব অনুযায়ী আপনার বিগত কিছু মাসের চাঁদা এখনও বকেয়া রয়েছে।\n"
+        f"সর্বমোট বকেয়ার পরিমাণ: {arrear_amount:,.0f} ৳\n\n"
+        f"অনুগ্রহ করে যত দ্রুত সম্ভব বকেয়া চাঁদা পরিশোধ করার অনুরোধ করা হলো। বিস্তারিত হিসাব দেখতে ওয়েবসাইটে আপনার নিজের প্রোফাইলে লগইন করুন।\n\n"
+        f"ধন্যবাদান্তে,\nসম্মিলিত প্রয়াস কমিটি"
+    )
+    msg = MIMEText(body, "plain", "utf-8")
+    msg["Subject"] = "সম্মিলিত প্রয়াস — বকেয়া চাঁদা পরিশোধের অনুরোধ"
+    msg["From"] = f"{cfg['from_name']} <{cfg['from_email']}>"
+    msg["To"] = to_email
+    smtp.sendmail(cfg["from_email"], [to_email], msg.as_bytes())
+
+
+def _send_one_congrats_email(cfg, smtp, to_email, member_name):
+    body = (
+        f"প্রিয় {member_name},\n\n"
+        f"সম্মিলিত প্রয়াস সমিতির হিসাব অনুযায়ী আপনার সব চাঁদা হালনাগাদ পরিশোধিত আছে — কোনো বকেয়া নেই। ✅\n\n"
+        f"নিয়মিত ও সময়মতো চাঁদা পরিশোধ করে সমিতিকে সহযোগিতা করার জন্য আপনাকে আন্তরিক ধন্যবাদ ও অভিনন্দন। আপনার এই ধারাবাহিকতা সমিতির সবার জন্য অনুপ্রেরণাদায়ক।\n\n"
+        f"শুভকামনান্তে,\nসম্মিলিত প্রয়াস কমিটি"
+    )
+    msg = MIMEText(body, "plain", "utf-8")
+    msg["Subject"] = "সম্মিলিত প্রয়াস — আপনার সব চাঁদা হালনাগাদ, ধন্যবাদ! 🎉"
+    msg["From"] = f"{cfg['from_name']} <{cfg['from_email']}>"
+    msg["To"] = to_email
+    smtp.sendmail(cfg["from_email"], [to_email], msg.as_bytes())
+
+
+def send_payment_reminder_emails():
+    """Sends overdue-balance reminders to members with an arrear, and (if
+    enabled) a thank-you/congratulations email to members who are fully
+    paid up. Returns a dict with counts and an error message if any."""
+    result = {"reminder_sent": 0, "reminder_total": 0, "congrats_sent": 0, "congrats_total": 0, "error": None}
+    cfg = _smtp_config()
+    if not cfg:
+        result["error"] = "SMTP সেটিংস (SMTP_HOST/SMTP_USER/SMTP_PASSWORD) কনফিগার করা নেই।"
+        return result
+
+    settings = get_reminder_settings()
+    overdue = overdue_members_for_reminder()
+    congrats = fully_paid_members_for_congrats() if settings["congrats_enabled"] else []
+    result["reminder_total"] = len(overdue)
+    result["congrats_total"] = len(congrats)
+
+    if not overdue and not congrats:
+        set_reminder_setting("reminder_last_sent", date.today().isoformat())
+        return result
+
+    try:
+        with smtplib.SMTP(cfg["host"], cfg["port"], timeout=20) as smtp:
+            smtp.starttls()
+            smtp.login(cfg["user"], cfg["password"])
+            for row in overdue:
+                try:
+                    _send_one_reminder_email(cfg, smtp, row["email"], row["member"]["name"], row["arrear"])
+                    result["reminder_sent"] += 1
+                except Exception:
+                    app.logger.exception("Reminder email failed for %s", row.get("email"))
+            for row in congrats:
+                try:
+                    _send_one_congrats_email(cfg, smtp, row["email"], row["member"]["name"])
+                    result["congrats_sent"] += 1
+                except Exception:
+                    app.logger.exception("Congrats email failed for %s", row.get("email"))
+    except Exception as exc:
+        app.logger.exception("SMTP connection failed for payment emails")
+        result["error"] = f"SMTP সংযোগ ব্যর্থ হয়েছে: {exc}"
+        return result
+
+    set_reminder_setting("reminder_last_sent", date.today().isoformat())
+    return result
+
+
+def check_and_send_scheduled_reminders():
+    """Called once a day by the background scheduler. Only actually sends
+    when reminders are enabled, today matches the configured day-of-month,
+    and nothing has been sent yet today (keeps multiple gunicorn workers
+    from double-sending)."""
+    try:
+        settings = get_reminder_settings()
+        if not settings["enabled"]:
+            return
+        today = date.today()
+        if today.day != settings["day"]:
+            return
+        if settings["last_sent"] == today.isoformat():
+            return
+        send_payment_reminder_emails()
+    except Exception:
+        app.logger.exception("Scheduled payment reminder run failed")
+
+
+def start_reminder_scheduler():
+    if os.environ.get("DISABLE_REMINDER_SCHEDULER") == "1":
+        return
+    try:
+        from apscheduler.schedulers.background import BackgroundScheduler
+        scheduler = BackgroundScheduler(daemon=True)
+        scheduler.add_job(check_and_send_scheduled_reminders, "cron", hour=9, minute=0)
+        scheduler.start()
+    except Exception:
+        app.logger.exception("Could not start payment reminder scheduler")
+
+
+start_reminder_scheduler()
+
+
 def save_site_content(home_title, purpose_title, purpose_text):
     values = {"home_title": home_title.strip()[:150], "home_purpose_title": purpose_title.strip()[:150], "home_purpose_text": purpose_text.strip()[:2000]}
     for key, value in values.items():
@@ -713,7 +909,21 @@ def index():
     member_notices = [n for n in all_notices if (n.get("audience") or "public") == "member"]
     site_content = get_site_content()
     logged_member = bool(session.get("member") or session.get("admin"))
+
+    # Public "wow" stats for the animated hero counters. No financial figures
+    # here (those stay private, inside the members-only dashboard below).
+    try:
+        all_years = years_all()
+        public_active_member_count = len([m for m in members_all() if m.get("active", True)])
+        public_founding_year = min(int(y) for y in all_years) if all_years else datetime.now().year
+        public_years_running = max(1, datetime.now().year - public_founding_year + 1)
+    except Exception:
+        public_active_member_count = 0
+        public_founding_year = datetime.now().year
+        public_years_running = 1
+
     dashboard = None
+
     if logged_member:
         years = years_all()
         active_members = [m for m in members_all() if m.get("active", True)]
@@ -766,6 +976,7 @@ def index():
     committee = committee_all() if logged_member else []
     meetings = meetings_all() if logged_member else []
     public_gallery = gallery_all("public")
+    hero_images = [g["image_url"] for g in public_gallery if g.get("image_url")][:5]
     member_gallery = gallery_all("member") if logged_member else []
     return render_template("index.html", logged_member=logged_member,
                            active_members=active_members, admin=session.get("admin", False),
@@ -773,6 +984,10 @@ def index():
                            public_notices=public_notices, member_notices=member_notices,
                            committee=committee, meetings=meetings,
                            public_gallery=public_gallery, member_gallery=member_gallery,
+                           hero_images=hero_images,
+                           public_active_member_count=public_active_member_count,
+                           public_founding_year=public_founding_year,
+                           public_years_running=public_years_running,
                            constitution=get_constitution_document())
 
 
@@ -817,6 +1032,28 @@ def member(member_id):
         })
         y_paid, y_arrear, _y_down = stats(y_rec, m, y_setting)
         member_year_summaries.append({"year": y_i, "paid": y_paid, "arrear": y_arrear})
+
+    # "Zero Arrear" streak badge — a little positive reinforcement for members
+    # who are fully paid up.
+    zero_arrear_badge = None
+    sorted_summaries = sorted(member_year_summaries, key=lambda x: x["year"])
+    if sorted_summaries:
+        if all(x["arrear"] <= 0 for x in sorted_summaries):
+            zero_arrear_badge = "\u09b6\u09c1\u09b0\u09c1 \u09a5\u09c7\u0995\u09c7 \u09a8\u09bf\u09df\u09ae\u09bf\u09a4 \u2b50"
+        elif sorted_summaries[-1]["arrear"] <= 0:
+            zero_arrear_badge = "\u098f\u0987 \u09ac\u099b\u09b0 \u09b8\u09ac \u099a\u09be\u0981\u09a6\u09be \u09aa\u09b0\u09bf\u09b6\u09cb\u09a7\u09bf\u09a4 \u2705"
+
+    # Milestone timeline: association founding year + recorded meetings,
+    # sorted chronologically (moved here from the home page per request).
+    milestones = []
+    if years:
+        founding_year = min(int(y) for y in years)
+        milestones.append({"date": f"{founding_year}-01-01",
+                            "label": f"{founding_year} \u09b8\u09be\u09b2\u09c7 \u09b8\u09ae\u09bf\u09a4\u09bf\u09b0 \u099a\u09be\u0981\u09a6\u09be \u0986\u09a6\u09be\u09df \u09b6\u09c1\u09b0\u09c1"})
+    for mt in meetings_all():
+        milestones.append({"date": str(mt.get("meeting_date") or ""), "label": mt.get("title") or "Meeting"})
+    milestones.sort(key=lambda x: x["date"])
+
     fdrs = fdr_investments()
     dps = dps_accounts()
     total_fdr = sum(float(x.get("amount") or 0) for x in fdrs)
@@ -825,12 +1062,25 @@ def member(member_id):
                            year=year, paid=paid, arrear=arrear, down=down,
                            grand_paid=grand_paid, grand_arrear=grand_arrear, grand_down=grand_down,
                            member_year_summaries=member_year_summaries,
+                           zero_arrear_badge=zero_arrear_badge, milestones=milestones,
                            setting=setting, admin=session.get("admin", False), comments=comments_for(member_id),
                            bank_balance=bank_balance(), fdrs=fdrs, dps=dps,
                            total_fdr=total_fdr, total_dps_installment=total_dps_installment,
                            committee=committee_all(), meetings=meetings_all(),
                            member_gallery=gallery_all("member"), site_content=get_site_content(),
                            constitution=get_constitution_document())
+
+
+@app.route("/member/<int:member_id>/id-card")
+@member_required
+def member_id_card(member_id):
+    m = member_by_id(member_id)
+    if not m:
+        abort(404)
+    card_url = request.url_root.rstrip("/") + url_for("member", member_id=member_id)
+    qr_url = "https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=" + quote(card_url, safe="")
+    return render_template("id_card.html", member=m, qr_url=qr_url,
+                           site_content=get_site_content(), admin=session.get("admin", False))
 
 
 
@@ -1021,6 +1271,41 @@ def update_member_login_settings():
     flash("Member Login তথ্য সফলভাবে আপডেট হয়েছে।", "ok")
     return redirect(url_for("admin"))
 
+@app.route("/admin/reminder-settings", methods=["POST"])
+@admin_required
+def update_reminder_settings():
+    enabled = "1" if request.form.get("reminder_enabled") == "on" else "0"
+    congrats_enabled = "1" if request.form.get("congrats_enabled") == "on" else "0"
+    try:
+        day = max(1, min(28, int(request.form.get("reminder_day") or 10)))
+    except ValueError:
+        day = 10
+    set_reminder_setting("reminder_enabled", enabled)
+    set_reminder_setting("reminder_day", str(day))
+    set_reminder_setting("congrats_enabled", congrats_enabled)
+    flash("Email Reminder Settings সফলভাবে আপডেট হয়েছে।", "ok")
+    return redirect(url_for("admin") + "#setting-reminder")
+
+
+@app.route("/admin/send-reminders-now", methods=["POST"])
+@admin_required
+def send_reminders_now():
+    result = send_payment_reminder_emails()
+    if result["error"]:
+        flash(f"Email পাঠানো যায়নি: {result['error']}", "error")
+    else:
+        parts = []
+        if result["reminder_total"]:
+            parts.append(f"{result['reminder_total']} জন বকেয়া সদস্যের মধ্যে {result['reminder_sent']} জনকে Reminder Email")
+        if result["congrats_total"]:
+            parts.append(f"{result['congrats_total']} জন সম্পূর্ণ হালনাগাদ সদস্যের মধ্যে {result['congrats_sent']} জনকে ধন্যবাদ/অভিনন্দন Email")
+        if parts:
+            flash(" এবং ".join(parts) + " পাঠানো হয়েছে।", "ok")
+        else:
+            flash("এই মুহূর্তে বকেয়া বা অভিনন্দনযোগ্য — কোনো সদস্যই নেই, তাই কোনো ইমেইল পাঠানো হয়নি।", "ok")
+    return redirect(url_for("admin") + "#setting-reminder")
+
+
 
 @app.route("/admin")
 @admin_required
@@ -1117,6 +1402,8 @@ def admin():
                            dps_paid_total=current_dps_paid_total, investment_settings=current_investments,
                            committee=committee_all(), meetings=meetings_all(),
                            public_gallery=gallery_all("public"), member_gallery=gallery_all("member"),
+                           reminder_settings=get_reminder_settings(), overdue_members=overdue_members_for_reminder(),
+                           congrats_members=fully_paid_members_for_congrats(),
                            constitution=get_constitution_document())
 
 

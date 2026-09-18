@@ -18,13 +18,21 @@
 {% if initial_pin and not admin %}
 <div class="flash error"><strong>এটি আপনার Initial PIN। নিরাপত্তার জন্য Nominee Information দেখার আগে একটি নতুন ৪ সংখ্যার PIN সেট করুন।</strong></div>
 {% else %}
-<div class="profile panel">
+<div class="flip-card" id="nominee-flip-card">
+<div class="flip-card-inner">
+<div class="flip-card-front">
 {% if member.nominee_photo %}<img src="{{member.nominee_photo}}" class="profilephoto" alt="Nominee Photo">{% else %}<div class="avatar">👤</div>{% endif %}
-<div class="profile-info"><h2>{{member.nominee_name or '—'}}</h2>
+<h2 style="margin:6px 0 0">{{member.nominee_name or '—'}}</h2>
+<span class="flip-card-hint">👇 কার্ডে ক্লিক করে বিস্তারিত তথ্য দেখুন</span>
+</div>
+<div class="flip-card-back">
 <p><strong>নাম:</strong> {{member.nominee_name or '—'}}</p>
 <p><strong>মোবাইল:</strong> {{member.nominee_mobile or '—'}}</p>
 <p><strong>NID Number:</strong> {{member.nominee_nid or '—'}}</p>
-</div></div>
+<span class="flip-card-hint" style="color:#e6fffb">👇 আবার ক্লিক করুন</span>
+</div>
+</div>
+</div>
 {% endif %}
 <h3>{% if initial_pin and not admin %}Set Your Personal Nominee PIN{% else %}Change Nominee PIN{% endif %}</h3>
 <form method="post" action="/member/{{member.id}}/nominee/change-pin" class="add-member-form">
@@ -34,4 +42,4 @@
 <button>{% if initial_pin and not admin %}Set New PIN{% else %}Change PIN{% endif %}</button></form>
 {% endif %}
 <a class="button secondary" href="/member/{{member.id}}">Back to Member Profile</a>
-</div></main></body></html>
+</div></main><script src="/static/wow-effects.js"></script></body></html>
