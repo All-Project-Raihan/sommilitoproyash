@@ -107,3 +107,14 @@ After the v6.5.2 migration, run the extension SQL included at the end of `v6.5.2
 - Refined button colors and text contrast across the site for clearer, more professional controls.
 - Improved report Download/Print button contrast and mobile sizing.
 - Financial calculation and database migration logic preserved.
+
+
+## Version 6.6.7 — Email Reminder live-server fix
+**Why mail worked in terminal but not live:** Render (Free Web Service) blocks outbound SMTP ports 25/465/587, and a free server also goes to sleep, so the in-process 09:00 scheduler never ran. Also the old code always used STARTTLS (breaks port 465), used the server's UTC clock, and hid per-email errors.
+
+What changed (no Supabase migration needed):
+- New HTTPS mail transports: **Brevo API** (`BREVO_API_KEY` + `MAIL_FROM_EMAIL`) and **Resend API** (`RESEND_API_KEY`). Plain SMTP still supported (auto SSL on 465, `SMTP_SECURITY`, spaces stripped from app passwords).
+- Admin → Email Payment Reminder now has **Email Diagnostics** (active transport, which env vars are set, last run, last error) and a **Test Email** button that shows the real error.
+- Scheduler runs hourly and *catches up* (sends on/after the chosen day, once per month, after 09:00 Asia/Dhaka) instead of one fragile 09:00 UTC run. Only one gunicorn worker runs it.
+- New external trigger: `GET /cron/reminders?token=CRON_SECRET` (protected). Ping it daily/hourly from cron-job.org — this also wakes a sleeping free server.
+- Clear failure handling: last_sent is only updated when at least one email really went out; failures are counted and reported.

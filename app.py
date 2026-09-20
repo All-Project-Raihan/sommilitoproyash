@@ -1,19 +1,38 @@
-from flask import Flask, render_template, request, redirect, url_for, session, abort, flash, Response, send_file
+from flask import Flask, render_template, request, redirect, url_for, session, abort, flash, Response, send_file, jsonify
 from functools import wraps
 from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
 from supabase import create_client, Client
 import os
 from dotenv import load_dotenv
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone, date, timedelta
 import csv
 import io
 import json
 import smtplib
+import ssl
+import socket
+import hmac
+import tempfile
+import threading
+import urllib.request
+import urllib.error
 from email.mime.text import MIMEText
+from email.utils import formataddr
 from urllib.parse import quote
 from PIL import Image
 load_dotenv()
+try:
+    from zoneinfo import ZoneInfo
+    APP_TZ = ZoneInfo(os.environ.get("APP_TIMEZONE", "Asia/Dhaka"))
+except Exception:  # tzdata missing (e.g. Windows) -> Bangladesh is a fixed UTC+6
+    APP_TZ = timezone(timedelta(hours=6))
+
+
+def local_now():
+    return datetime.now(APP_TZ)
+
+
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-this-secret-key")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "Sommilito@123")
@@ -609,7 +628,8 @@ def inject_site_content():
 # ---------------------------------------------------------------------------
 
 REMINDER_DEFAULTS = {"reminder_enabled": "0", "reminder_day": "10", "reminder_last_sent": "",
-                     "congrats_enabled": "1"}
+                     "congrats_enabled": "1", "reminder_last_auto_month": "",
+                     "mail_last_run": "", "mail_last_error": ""}
 
 
 def get_reminder_settings():
@@ -625,6 +645,9 @@ def get_reminder_settings():
         "day": max(1, min(28, int(merged["reminder_day"] or 10))),
         "last_sent": merged["reminder_last_sent"],
         "congrats_enabled": merged["congrats_enabled"] == "1",
+        "last_auto_month": merged["reminder_last_auto_month"],
+        "last_run": merged["mail_last_run"],
+        "last_error": merged["mail_last_error"],
     }
 
 
@@ -671,59 +694,253 @@ def fully_paid_members_for_congrats():
     return [row for row in _members_with_arrear_status() if row["arrear"] <= 0 and row["paid"] > 0]
 
 
-def _smtp_config():
-    host = os.environ.get("SMTP_HOST", "").strip()
-    user = os.environ.get("SMTP_USER", "").strip()
-    password = os.environ.get("SMTP_PASSWORD", "").strip()
-    if not (host and user and password):
-        return None
+# ---------------------------------------------------------------------------
+# Mail transport layer (v6.6.7)
+# Supports three ways to send mail:
+#   1. Brevo HTTPS API      (BREVO_API_KEY)   -> works on Render Free (port 443)
+#   2. Resend HTTPS API     (RESEND_API_KEY)  -> works on Render Free (port 443)
+#   3. Classic SMTP         (SMTP_HOST/USER/PASSWORD) -> port 587/465 are BLOCKED
+#      on Render Free web services, so use it only on paid plans/VPS, or use an
+#      SMTP provider that offers port 2525.
+# ---------------------------------------------------------------------------
+
+MAIL_TIMEOUT = 20
+REMINDER_SEND_HOUR = int(os.environ.get("REMINDER_SEND_HOUR", "9") or 9)
+
+
+def _env(name, default=""):
+    return (os.environ.get(name, default) or "").strip()
+
+
+def get_mail_config():
+    """Returns a dict describing the active transport, or None if nothing is set."""
+    from_name = _env("SMTP_FROM_NAME", "সম্মিলিত প্রয়াস") or "সম্মিলিত প্রয়াস"
+    from_email = _env("MAIL_FROM_EMAIL") or _env("SMTP_FROM_EMAIL") or _env("SMTP_USER")
+
+    if _env("BREVO_API_KEY"):
+        return {"kind": "brevo", "label": "Brevo API (HTTPS)", "api_key": _env("BREVO_API_KEY"),
+                "from_email": from_email, "from_name": from_name}
+    if _env("RESEND_API_KEY"):
+        return {"kind": "resend", "label": "Resend API (HTTPS)", "api_key": _env("RESEND_API_KEY"),
+                "from_email": from_email, "from_name": from_name}
+
+    host, user = _env("SMTP_HOST"), _env("SMTP_USER")
+    # Gmail shows app passwords as "abcd efgh ijkl mnop" - remove every space.
+    password = "".join(_env("SMTP_PASSWORD").split())
+    if host and user and password:
+        try:
+            port = int(_env("SMTP_PORT", "587") or 587)
+        except ValueError:
+            port = 587
+        security = _env("SMTP_SECURITY").lower()  # "", starttls, ssl, none
+        if security not in ("starttls", "ssl", "none"):
+            security = "ssl" if port == 465 else "starttls"
+        return {"kind": "smtp", "label": f"SMTP ({host}:{port}, {security})", "host": host,
+                "port": port, "user": user, "password": password, "security": security,
+                "from_email": from_email or user, "from_name": from_name}
+    return None
+
+
+def _build_message(cfg, to_email, subject, body):
+    msg = MIMEText(body, "plain", "utf-8")
+    msg["Subject"] = subject
+    msg["From"] = formataddr((cfg["from_name"], cfg["from_email"]))
+    msg["To"] = to_email
+    return msg
+
+
+class _SmtpMailer:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        ctx = ssl.create_default_context()
+        if cfg["security"] == "ssl":
+            self.conn = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=MAIL_TIMEOUT, context=ctx)
+            self.conn.ehlo()
+        else:
+            self.conn = smtplib.SMTP(cfg["host"], cfg["port"], timeout=MAIL_TIMEOUT)
+            self.conn.ehlo()
+            if cfg["security"] == "starttls":
+                self.conn.starttls(context=ctx)
+                self.conn.ehlo()
+        self.conn.login(cfg["user"], cfg["password"])
+
+    def send(self, to_email, subject, body):
+        msg = _build_message(self.cfg, to_email, subject, body)
+        self.conn.sendmail(self.cfg["from_email"], [to_email], msg.as_bytes())
+
+    def close(self):
+        try:
+            self.conn.quit()
+        except Exception:
+            pass
+
+
+def _http_post_json(url, headers, payload):
+    data = json.dumps(payload).encode("utf-8")
+    hdrs = {"Content-Type": "application/json", "Accept": "application/json",
+            "User-Agent": "sommilito-mailer/1.0"}
+    hdrs.update(headers)
+    req = urllib.request.Request(url, data=data, headers=hdrs, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=MAIL_TIMEOUT) as resp:
+            return resp.status, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:400]
+        raise RuntimeError(f"HTTP {exc.code}: {detail}")
+
+
+class _BrevoMailer:
+    def __init__(self, cfg):
+        if not cfg["from_email"]:
+            raise RuntimeError("MAIL_FROM_EMAIL সেট করা নেই (Brevo-তে Verified Sender Email দিন)।")
+        self.cfg = cfg
+
+    def send(self, to_email, subject, body):
+        _http_post_json("https://api.brevo.com/v3/smtp/email", {"api-key": self.cfg["api_key"]}, {
+            "sender": {"name": self.cfg["from_name"], "email": self.cfg["from_email"]},
+            "to": [{"email": to_email}],
+            "subject": subject,
+            "textContent": body,
+        })
+
+    def close(self):
+        pass
+
+
+class _ResendMailer:
+    def __init__(self, cfg):
+        if not cfg["from_email"]:
+            raise RuntimeError("MAIL_FROM_EMAIL সেট করা নেই (Resend-এ Verified Domain-এর Email দিন)।")
+        self.cfg = cfg
+
+    def send(self, to_email, subject, body):
+        _http_post_json("https://api.resend.com/emails",
+                        {"Authorization": f"Bearer {self.cfg['api_key']}"}, {
+            "from": formataddr((self.cfg["from_name"], self.cfg["from_email"])),
+            "to": [to_email],
+            "subject": subject,
+            "text": body,
+        })
+
+    def close(self):
+        pass
+
+
+def open_mailer(cfg):
+    return {"smtp": _SmtpMailer, "brevo": _BrevoMailer, "resend": _ResendMailer}[cfg["kind"]](cfg)
+
+
+def describe_mail_error(exc, cfg=None):
+    """Turns a low-level mail exception into a clear, actionable Bangla message."""
+    kind = (cfg or {}).get("kind")
+    raw = f"{type(exc).__name__}: {exc}"
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return ("SMTP লগইন ব্যর্থ — Username/Password ভুল। Gmail হলে সাধারণ পাসওয়ার্ড চলবে না, "
+                "২-ধাপ যাচাই চালু করে 16-অক্ষরের App Password ব্যবহার করুন। (" + raw + ")")
+    if kind == "smtp" and isinstance(exc, (socket.timeout, TimeoutError, ConnectionRefusedError,
+                                           socket.gaierror, OSError)) and not isinstance(exc, smtplib.SMTPException):
+        extra = ""
+        if os.environ.get("RENDER"):
+            extra = (" আপনার সার্ভার Render — Render-এর Free Web Service-এ SMTP পোর্ট (25/465/587) ব্লক করা থাকে। "
+                     "সমাধান: BREVO_API_KEY (HTTPS API) ব্যবহার করুন।")
+        return f"SMTP সার্ভারে সংযোগ হয়নি (পোর্ট ব্লক/টাইমআউট/ভুল Host বা Port)।{extra} ({raw})"
+    if kind in ("brevo", "resend") and "HTTP 401" in raw:
+        return "API Key ভুল বা মেয়াদোত্তীর্ণ। (" + raw + ")"
+    if kind == "brevo" and "HTTP 400" in raw:
+        return "Brevo-তে Sender Email Verified নয় বা অনুরোধ ভুল। Brevo → Senders থেকে MAIL_FROM_EMAIL verify করুন। (" + raw + ")"
+    if kind == "resend" and ("HTTP 403" in raw or "HTTP 422" in raw):
+        return "Resend-এ Domain/Sender Verified নয়। (" + raw + ")"
+    return raw
+
+
+def mail_diagnostics():
+    cfg = get_mail_config()
+    warnings = []
+    if not cfg:
+        warnings.append("কোনো Mail Transport কনফিগার করা নেই। BREVO_API_KEY (সুপারিশকৃত) বা SMTP_HOST/SMTP_USER/SMTP_PASSWORD সেট করুন।")
+    elif cfg["kind"] == "smtp" and os.environ.get("RENDER") and cfg["port"] in (25, 465, 587):
+        warnings.append(f"⚠ Render-এ SMTP পোর্ট {cfg['port']} ব্লক থাকতে পারে (বিশেষত Free Plan-এ)। "
+                        "কাজ না করলে BREVO_API_KEY ব্যবহার করুন অথবা SMTP_PORT=2525 (যদি Provider সাপোর্ট করে)।")
+    if cfg and not cfg.get("from_email"):
+        warnings.append("Sender Email (MAIL_FROM_EMAIL) সেট করা নেই।")
+    if not _env("CRON_SECRET"):
+        warnings.append("CRON_SECRET সেট নেই — তাই বাহ্যিক Cron URL বন্ধ। Free Hosting ঘুমিয়ে গেলে স্বয়ংক্রিয় Email নির্ভরযোগ্য হবে না।")
     return {
-        "host": host,
-        "port": int(os.environ.get("SMTP_PORT", "587") or 587),
-        "user": user,
-        "password": password,
-        "from_email": os.environ.get("SMTP_FROM_EMAIL", user).strip() or user,
-        "from_name": os.environ.get("SMTP_FROM_NAME", "সম্মিলিত প্রয়াস").strip(),
+        "active": cfg["label"] if cfg else "কনফিগার করা নেই",
+        "ok": bool(cfg and cfg.get("from_email")),
+        "from_email": (cfg or {}).get("from_email", ""),
+        "env": {name: bool(_env(name)) for name in
+                ("BREVO_API_KEY", "RESEND_API_KEY", "MAIL_FROM_EMAIL", "SMTP_HOST", "SMTP_PORT",
+                 "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM_EMAIL", "CRON_SECRET")},
+        "warnings": warnings,
+        "cron_enabled": bool(_env("CRON_SECRET")),
+        "on_render": bool(os.environ.get("RENDER")),
     }
 
 
-def _send_one_reminder_email(cfg, smtp, to_email, member_name, arrear_amount):
-    body = (
+def _record_mail_run(source, result, sent_any):
+    try:
+        stamp = local_now().strftime("%Y-%m-%d %H:%M")
+        summary = (f"{stamp} ({source}) — Reminder {result['reminder_sent']}/{result['reminder_total']}, "
+                   f"অভিনন্দন {result['congrats_sent']}/{result['congrats_total']}, ব্যর্থ {result['failed']}")
+        set_reminder_setting("mail_last_run", summary)
+        set_reminder_setting("mail_last_error", result["error"] or "")
+    except Exception:
+        app.logger.exception("Could not record mail run status")
+
+
+def _reminder_body(member_name, arrear_amount):
+    return (
         f"প্রিয় {member_name},\n\n"
         f"সম্মিলিত প্রয়াস সমিতির হিসাব অনুযায়ী আপনার বিগত কিছু মাসের চাঁদা এখনও বকেয়া রয়েছে।\n"
         f"সর্বমোট বকেয়ার পরিমাণ: {arrear_amount:,.0f} ৳\n\n"
         f"অনুগ্রহ করে যত দ্রুত সম্ভব বকেয়া চাঁদা পরিশোধ করার অনুরোধ করা হলো। বিস্তারিত হিসাব দেখতে ওয়েবসাইটে আপনার নিজের প্রোফাইলে লগইন করুন।\n\n"
         f"ধন্যবাদান্তে,\nসম্মিলিত প্রয়াস কমিটি"
     )
-    msg = MIMEText(body, "plain", "utf-8")
-    msg["Subject"] = "সম্মিলিত প্রয়াস — বকেয়া চাঁদা পরিশোধের অনুরোধ"
-    msg["From"] = f"{cfg['from_name']} <{cfg['from_email']}>"
-    msg["To"] = to_email
-    smtp.sendmail(cfg["from_email"], [to_email], msg.as_bytes())
 
 
-def _send_one_congrats_email(cfg, smtp, to_email, member_name):
-    body = (
+def _congrats_body(member_name):
+    return (
         f"প্রিয় {member_name},\n\n"
         f"সম্মিলিত প্রয়াস সমিতির হিসাব অনুযায়ী আপনার সব চাঁদা হালনাগাদ পরিশোধিত আছে — কোনো বকেয়া নেই। ✅\n\n"
         f"নিয়মিত ও সময়মতো চাঁদা পরিশোধ করে সমিতিকে সহযোগিতা করার জন্য আপনাকে আন্তরিক ধন্যবাদ ও অভিনন্দন। আপনার এই ধারাবাহিকতা সমিতির সবার জন্য অনুপ্রেরণাদায়ক।\n\n"
         f"শুভকামনান্তে,\nসম্মিলিত প্রয়াস কমিটি"
     )
-    msg = MIMEText(body, "plain", "utf-8")
-    msg["Subject"] = "সম্মিলিত প্রয়াস — আপনার সব চাঁদা হালনাগাদ, ধন্যবাদ! 🎉"
-    msg["From"] = f"{cfg['from_name']} <{cfg['from_email']}>"
-    msg["To"] = to_email
-    smtp.sendmail(cfg["from_email"], [to_email], msg.as_bytes())
 
 
-def send_payment_reminder_emails():
+REMINDER_SUBJECT = "সম্মিলিত প্রয়াস — বকেয়া চাঁদা পরিশোধের অনুরোধ"
+CONGRATS_SUBJECT = "সম্মিলিত প্রয়াস — আপনার সব চাঁদা হালনাগাদ, ধন্যবাদ! 🎉"
+
+
+def send_test_email(to_email):
+    """Sends one test message and returns (ok, message). Never raises."""
+    cfg = get_mail_config()
+    if not cfg:
+        return False, "কোনো Mail Transport কনফিগার করা নেই।"
+    mailer = None
+    try:
+        mailer = open_mailer(cfg)
+        mailer.send(to_email, "সম্মিলিত প্রয়াস — Test Email",
+                    "এটি একটি টেস্ট ইমেইল। এটি পেলে আপনার Email সেটিংস সঠিকভাবে কাজ করছে। ✅")
+        return True, f"Test Email পাঠানো হয়েছে ({cfg['label']}) → {to_email}"
+    except Exception as exc:
+        app.logger.exception("Test email failed")
+        return False, describe_mail_error(exc, cfg)
+    finally:
+        if mailer:
+            mailer.close()
+
+
+def send_payment_reminder_emails(source="manual"):
     """Sends overdue-balance reminders to members with an arrear, and (if
     enabled) a thank-you/congratulations email to members who are fully
     paid up. Returns a dict with counts and an error message if any."""
-    result = {"reminder_sent": 0, "reminder_total": 0, "congrats_sent": 0, "congrats_total": 0, "error": None}
-    cfg = _smtp_config()
+    result = {"reminder_sent": 0, "reminder_total": 0, "congrats_sent": 0,
+              "congrats_total": 0, "failed": 0, "error": None}
+    cfg = get_mail_config()
     if not cfg:
-        result["error"] = "SMTP সেটিংস (SMTP_HOST/SMTP_USER/SMTP_PASSWORD) কনফিগার করা নেই।"
+        result["error"] = "Mail সেটিংস কনফিগার করা নেই (BREVO_API_KEY বা SMTP_HOST/SMTP_USER/SMTP_PASSWORD)।"
+        _record_mail_run(source, result, False)
         return result
 
     settings = get_reminder_settings()
@@ -733,60 +950,112 @@ def send_payment_reminder_emails():
     result["congrats_total"] = len(congrats)
 
     if not overdue and not congrats:
-        set_reminder_setting("reminder_last_sent", date.today().isoformat())
+        set_reminder_setting("reminder_last_sent", local_now().date().isoformat())
+        _record_mail_run(source, result, False)
         return result
 
+    mailer = None
+    last_error = None
     try:
-        with smtplib.SMTP(cfg["host"], cfg["port"], timeout=20) as smtp:
-            smtp.starttls()
-            smtp.login(cfg["user"], cfg["password"])
-            for row in overdue:
-                try:
-                    _send_one_reminder_email(cfg, smtp, row["email"], row["member"]["name"], row["arrear"])
-                    result["reminder_sent"] += 1
-                except Exception:
-                    app.logger.exception("Reminder email failed for %s", row.get("email"))
-            for row in congrats:
-                try:
-                    _send_one_congrats_email(cfg, smtp, row["email"], row["member"]["name"])
-                    result["congrats_sent"] += 1
-                except Exception:
-                    app.logger.exception("Congrats email failed for %s", row.get("email"))
+        mailer = open_mailer(cfg)
+        for row in overdue:
+            try:
+                mailer.send(row["email"], REMINDER_SUBJECT, _reminder_body(row["member"]["name"], row["arrear"]))
+                result["reminder_sent"] += 1
+            except Exception as exc:
+                result["failed"] += 1
+                last_error = describe_mail_error(exc, cfg)
+                app.logger.exception("Reminder email failed for %s", row.get("email"))
+        for row in congrats:
+            try:
+                mailer.send(row["email"], CONGRATS_SUBJECT, _congrats_body(row["member"]["name"]))
+                result["congrats_sent"] += 1
+            except Exception as exc:
+                result["failed"] += 1
+                last_error = describe_mail_error(exc, cfg)
+                app.logger.exception("Congrats email failed for %s", row.get("email"))
     except Exception as exc:
-        app.logger.exception("SMTP connection failed for payment emails")
-        result["error"] = f"SMTP সংযোগ ব্যর্থ হয়েছে: {exc}"
+        app.logger.exception("Mail connection failed for payment emails")
+        result["error"] = f"Mail সংযোগ ব্যর্থ হয়েছে: {describe_mail_error(exc, cfg)}"
+        _record_mail_run(source, result, False)
         return result
+    finally:
+        if mailer:
+            mailer.close()
 
-    set_reminder_setting("reminder_last_sent", date.today().isoformat())
+    sent_any = (result["reminder_sent"] + result["congrats_sent"]) > 0
+    if not sent_any and result["failed"]:
+        result["error"] = f"কোনো Email পাঠানো যায়নি: {last_error}"
+    elif result["failed"]:
+        result["error"] = f"{result['failed']}টি Email ব্যর্থ হয়েছে: {last_error}"
+    if sent_any:
+        set_reminder_setting("reminder_last_sent", local_now().date().isoformat())
+    _record_mail_run(source, result, sent_any)
     return result
 
 
 def check_and_send_scheduled_reminders():
-    """Called once a day by the background scheduler. Only actually sends
-    when reminders are enabled, today matches the configured day-of-month,
-    and nothing has been sent yet today (keeps multiple gunicorn workers
-    from double-sending)."""
+    """Idempotent monthly check. Safe to call as often as you like (hourly
+    scheduler, external cron ping, server wake-up). It sends only when:
+      - reminders are enabled,
+      - local time (Asia/Dhaka) is past REMINDER_SEND_HOUR,
+      - today's day-of-month >= the configured day (so a sleeping/late server
+        still catches up later in the same month),
+      - the automatic run has not already succeeded this month."""
     try:
         settings = get_reminder_settings()
         if not settings["enabled"]:
-            return
-        today = date.today()
-        if today.day != settings["day"]:
-            return
-        if settings["last_sent"] == today.isoformat():
-            return
-        send_payment_reminder_emails()
+            return {"status": "disabled"}
+        now = local_now()
+        if now.hour < REMINDER_SEND_HOUR:
+            return {"status": "too_early"}
+        if now.day < settings["day"]:
+            return {"status": "not_yet"}
+        month_key = now.strftime("%Y-%m")
+        if settings["last_auto_month"] == month_key:
+            return {"status": "already_sent_this_month"}
+        # Claim the month first so parallel workers/requests don't double-send.
+        set_reminder_setting("reminder_last_auto_month", month_key)
+        result = send_payment_reminder_emails(source="auto")
+        if (result["reminder_sent"] + result["congrats_sent"]) == 0 and \
+                (result["reminder_total"] + result["congrats_total"]) > 0:
+            # Nothing went out although someone was due: release the claim so
+            # the next hourly/cron run retries.
+            set_reminder_setting("reminder_last_auto_month", "")
+        return {"status": "ran", "result": result}
     except Exception:
         app.logger.exception("Scheduled payment reminder run failed")
+        return {"status": "error"}
+
+
+def _acquire_scheduler_lock():
+    """Only one gunicorn worker should run the in-process scheduler."""
+    try:
+        import fcntl
+        lock_path = os.path.join(tempfile.gettempdir(), "sommilito_reminder_scheduler.lock")
+        handle = open(lock_path, "w")
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        globals()["_SCHEDULER_LOCK_HANDLE"] = handle  # keep it open for the process lifetime
+        return True
+    except ImportError:
+        return True   # non-POSIX (Windows dev machine)
+    except Exception:
+        return False
 
 
 def start_reminder_scheduler():
     if os.environ.get("DISABLE_REMINDER_SCHEDULER") == "1":
         return
+    if not _acquire_scheduler_lock():
+        return
     try:
         from apscheduler.schedulers.background import BackgroundScheduler
         scheduler = BackgroundScheduler(daemon=True)
-        scheduler.add_job(check_and_send_scheduled_reminders, "cron", hour=9, minute=0)
+        # Hourly (+ one run shortly after boot) instead of a single 09:00 run,
+        # so a server that was asleep at 09:00 still catches up.
+        scheduler.add_job(check_and_send_scheduled_reminders, "interval", minutes=60,
+                          next_run_time=datetime.now(timezone.utc) + timedelta(minutes=2),
+                          max_instances=1, coalesce=True)
         scheduler.start()
     except Exception:
         app.logger.exception("Could not start payment reminder scheduler")
@@ -1283,15 +1552,25 @@ def update_reminder_settings():
     set_reminder_setting("reminder_enabled", enabled)
     set_reminder_setting("reminder_day", str(day))
     set_reminder_setting("congrats_enabled", congrats_enabled)
-    flash("Email Reminder Settings সফলভাবে আপডেট হয়েছে।", "ok")
+    note = ""
+    now = local_now()
+    if enabled == "1" and now.day > day:
+        # The chosen day already passed this month: wait for next month instead of
+        # blasting everyone right now (use the "send now" button for an immediate run).
+        set_reminder_setting("reminder_last_auto_month", now.strftime("%Y-%m"))
+        note = " (এই মাসের নির্ধারিত তারিখ পার হয়ে গেছে, তাই স্বয়ংক্রিয় Email আগামী মাস থেকে যাবে; এখনই পাঠাতে চাইলে নিচের বাটন ব্যবহার করুন।)"
+    elif enabled == "1":
+        set_reminder_setting("reminder_last_auto_month", "")
+    flash("Email Reminder Settings সফলভাবে আপডেট হয়েছে।" + note, "ok")
     return redirect(url_for("admin") + "#setting-reminder")
 
 
 @app.route("/admin/send-reminders-now", methods=["POST"])
 @admin_required
 def send_reminders_now():
-    result = send_payment_reminder_emails()
-    if result["error"]:
+    result = send_payment_reminder_emails(source="manual")
+    sent_any = (result["reminder_sent"] + result["congrats_sent"]) > 0
+    if result["error"] and not sent_any:
         flash(f"Email পাঠানো যায়নি: {result['error']}", "error")
     else:
         parts = []
@@ -1301,10 +1580,36 @@ def send_reminders_now():
             parts.append(f"{result['congrats_total']} জন সম্পূর্ণ হালনাগাদ সদস্যের মধ্যে {result['congrats_sent']} জনকে ধন্যবাদ/অভিনন্দন Email")
         if parts:
             flash(" এবং ".join(parts) + " পাঠানো হয়েছে।", "ok")
+            if result["error"]:
+                flash(f"কিছু Email ব্যর্থ হয়েছে: {result['error']}", "error")
         else:
             flash("এই মুহূর্তে বকেয়া বা অভিনন্দনযোগ্য — কোনো সদস্যই নেই, তাই কোনো ইমেইল পাঠানো হয়নি।", "ok")
     return redirect(url_for("admin") + "#setting-reminder")
 
+
+@app.route("/admin/send-test-email", methods=["POST"])
+@admin_required
+def send_test_email_route():
+    to_email = (request.form.get("test_email") or "").strip()
+    if "@" not in to_email or len(to_email) > 200:
+        flash("সঠিক Email Address দিন।", "error")
+        return redirect(url_for("admin") + "#setting-reminder")
+    ok, message = send_test_email(to_email)
+    flash(message if ok else f"Test Email ব্যর্থ: {message}", "ok" if ok else "error")
+    return redirect(url_for("admin") + "#setting-reminder")
+
+
+@app.route("/cron/reminders", methods=["GET", "POST"])
+def cron_reminders():
+    """External scheduler endpoint (e.g. cron-job.org). Protected by CRON_SECRET.
+    Pinging it also wakes a sleeping free-tier server. Work runs in the
+    background so the caller gets an instant response."""
+    secret = _env("CRON_SECRET")
+    token = request.args.get("token") or request.headers.get("X-Cron-Token", "")
+    if not secret or not hmac.compare_digest(token.encode("utf-8"), secret.encode("utf-8")):
+        abort(404)
+    threading.Thread(target=check_and_send_scheduled_reminders, daemon=True).start()
+    return jsonify({"ok": True, "message": "reminder check started", "time": local_now().isoformat()})
 
 
 @app.route("/admin")
@@ -1403,6 +1708,7 @@ def admin():
                            committee=committee_all(), meetings=meetings_all(),
                            public_gallery=gallery_all("public"), member_gallery=gallery_all("member"),
                            reminder_settings=get_reminder_settings(), overdue_members=overdue_members_for_reminder(),
+                           mail_status=mail_diagnostics(),
                            congrats_members=fully_paid_members_for_congrats(),
                            constitution=get_constitution_document())
 
