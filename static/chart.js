@@ -1,5 +1,10 @@
 (function(){
-  function fmt(n){return new Intl.NumberFormat('en-US',{maximumFractionDigits:0}).format(n)}
+  function fmt(n){let t=new Intl.NumberFormat('en-IN',{maximumFractionDigits:0}).format(n);return (window.SP&&window.SP.digits()==='bn')?window.SP.toBn(t):t}
+  function dark(){return document.documentElement.getAttribute('data-theme')==='dark'}
+  function ink(){return dark()?'#e2e8f0':'#172033'}
+  function ink2(){return dark()?'#cbd5e1':'#334155'}
+  function mute(){return dark()?'#94a3b8':'#64748b'}
+  function grid(){return dark()?'#334155':'#dbe3ef'}
   function drawChart(canvas, data, type, hover){
     const ctx=canvas.getContext('2d'), dpr=window.devicePixelRatio||1;
     const rect=canvas.getBoundingClientRect(); const W=Math.max(320,rect.width), H=Math.max(300,rect.height);
@@ -13,15 +18,15 @@
       const cx=W/2, cy=H/2-5, r=Math.min(cw,ch)*.32; let start=-Math.PI/2;
       const vals=[['Deposit',dep],['Arrear',arr]];
       vals.forEach(v=>{const a=total?2*Math.PI*v[1]/total:0;ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,r,start,start+a);ctx.closePath();ctx.fillStyle=v[0]==='Deposit'?'#2563eb':'#dc2626';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();start+=a});
-      ctx.fillStyle='#172033';ctx.font='bold 16px Arial';ctx.textAlign='center';ctx.fillText('All Years',cx,cy+r+36);
+      ctx.fillStyle=ink();ctx.font='bold 16px Arial';ctx.textAlign='center';ctx.fillText('All Years',cx,cy+r+36);
       ctx.textAlign='left'; ctx.font='14px Arial';
-      vals.forEach((v,i)=>{const y=H-42+i*22;ctx.fillStyle=v[0]==='Deposit'?'#2563eb':'#dc2626';ctx.fillRect(18,y-11,12,12);ctx.fillStyle='#172033';ctx.fillText(v[0]+' ৳'+fmt(v[1]),38,y)})
+      vals.forEach((v,i)=>{const y=H-42+i*22;ctx.fillStyle=v[0]==='Deposit'?'#2563eb':'#dc2626';ctx.fillRect(18,y-11,12,12);ctx.fillStyle=ink();ctx.fillText(v[0]+' ৳'+fmt(v[1]),38,y)})
       return;
     }
     const max=Math.max(1,...data.flatMap(x=>[Number(x.paid||0),Number(x.arrear||0)]));
-    ctx.strokeStyle='#dbe3ef';ctx.lineWidth=1;ctx.font='11px Arial';ctx.fillStyle='#64748b';ctx.textAlign='right';
+    ctx.strokeStyle=grid();ctx.lineWidth=1;ctx.font='11px Arial';ctx.fillStyle=mute();ctx.textAlign='right';
     for(let i=0;i<=4;i++){const y=pad.t+ch-(ch*i/4), val=max*i/4;ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();ctx.fillText('৳'+fmt(val),pad.l-8,y+4)}
-    const xStep=cw/Math.max(1,data.length); ctx.textAlign='center';ctx.fillStyle='#334155';
+    const xStep=cw/Math.max(1,data.length); ctx.textAlign='center';ctx.fillStyle=ink2();
     years.forEach((yr,i)=>ctx.fillText(yr,pad.l+xStep*(i+.5),H-20));
     if(type==='bar'){
       data.forEach((x,i)=>{
@@ -51,7 +56,7 @@
     } else {
       [['paid','#2563eb'],['arrear','#dc2626']].forEach(([k,c])=>{ctx.strokeStyle=c;ctx.lineWidth=3;ctx.beginPath();data.forEach((x,i)=>{const px=pad.l+xStep*(i+.5), py=pad.t+ch-ch*Number(x[k]||0)/max;i?ctx.lineTo(px,py):ctx.moveTo(px,py)});ctx.stroke();ctx.fillStyle=c;data.forEach((x,i)=>{const px=pad.l+xStep*(i+.5),py=pad.t+ch-ch*Number(x[k]||0)/max;ctx.beginPath();ctx.arc(px,py,4,0,Math.PI*2);ctx.fill();canvas._bars.push({x:px-6,y:py-6,w:12,h:12,i,key:k,value:Number(x[k]||0),year:x.year})})});
     }
-    ctx.textAlign='left';ctx.font='12px Arial';[['Deposit','#2563eb'],['Arrear','#dc2626']].forEach((v,i)=>{ctx.fillStyle=v[1];ctx.fillRect(pad.l+i*110,pad.t-17,12,12);ctx.fillStyle='#334155';ctx.fillText(v[0],pad.l+18+i*110,pad.t-7)})
+    ctx.textAlign='left';ctx.font='12px Arial';[['Deposit','#2563eb'],['Arrear','#dc2626']].forEach((v,i)=>{ctx.fillStyle=v[1];ctx.fillRect(pad.l+i*110,pad.t-17,12,12);ctx.fillStyle=ink2();ctx.fillText(v[0],pad.l+18+i*110,pad.t-7)})
   }
 
   function makeTooltip(){
@@ -71,7 +76,7 @@
       if(saved&&['bar','line','pie'].includes(saved))select.value=saved;
       select.addEventListener('change',()=>{hover=null;render()});
       render();
-      window.addEventListener('resize',render);
+      window.addEventListener('resize',render);window.addEventListener('sp-theme',render);
       canvas.addEventListener('mousemove', e=>{
         if(select.value==='pie' || !canvas._bars){ tooltip.style.display='none'; return; }
         const rect=canvas.getBoundingClientRect();

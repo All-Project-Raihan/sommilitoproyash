@@ -44,6 +44,12 @@ app.config.update(
     SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")) or os.environ.get("SESSION_COOKIE_SECURE") == "1",
 )
 
+# --- Auto logout after inactivity ----------------------------------------------
+IDLE_TIMEOUT_SECONDS = int(os.environ.get("IDLE_TIMEOUT_SECONDS", "600"))  # 10 minutes
+IDLE_GRACE_SECONDS = 120   # server allows a little extra; the browser enforces the strict 10 minutes
+IDLE_WARNING_SECONDS = 60  # browser shows a "still there?" warning this long before logout
+ASSET_VERSION = "7.0.0"
+
 # Tiny guard injected into every HTML page. If the browser restores a page from its
 # back/forward cache (e.g. after Logout -> Back), it forces a fresh request, so the
 # server decides again whether the visitor is still logged in.
@@ -53,11 +59,71 @@ _BFCACHE_GUARD = (
 )
 
 
+def _auth_role():
+    if session.get("admin"):
+        return "admin"
+    if session.get("member"):
+        return "member"
+    return "none"
+
+
+@app.before_request
+def enforce_idle_timeout():
+    """Log out members/admin who have been inactive for IDLE_TIMEOUT_SECONDS."""
+    if request.path.startswith("/static/") or request.path == "/cron/reminders":
+        return None
+    if not (session.get("admin") or session.get("member")):
+        return None
+    now = int(datetime.now(timezone.utc).timestamp())
+    last = int(session.get("last_active") or now)
+    if now - last > IDLE_TIMEOUT_SECONDS + IDLE_GRACE_SECONDS:
+        was_admin = bool(session.get("admin"))
+        session.clear()
+        if request.path.startswith("/session/"):
+            return jsonify({"expired": True}), 401
+        return redirect(url_for("login" if was_admin else "member_login", expired=1))
+    # A keep-alive ping from the browser means the person is really active.
+    session["last_active"] = now
+    return None
+
+
+@app.route("/session/keepalive", methods=["POST"])
+def session_keepalive():
+    """Called by the browser while the user is active, so long form-filling is not cut off."""
+    return jsonify({"ok": True, "role": _auth_role(), "timeout": IDLE_TIMEOUT_SECONDS})
+
+
 @app.after_request
 def prevent_page_caching(resp):
     """Never let the browser cache logged-in pages (fixes 'Back' after Logout)."""
     if request.path.startswith("/static/"):
         return resp
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0, private"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    resp.headers.add("Vary", "Cookie")
+    try:
+        if resp.mimetype == "text/html" and not resp.direct_passthrough:
+            body = resp.get_data(as_text=True)
+            if "</head>" in body and "bfcache-guard" not in body:
+                head_extra = (
+                    f'<meta name="sp-auth" content="{_auth_role()}">'
+                    f'<meta name="sp-idle" content="{IDLE_TIMEOUT_SECONDS},{IDLE_WARNING_SECONDS}">'
+                    '<link rel="preconnect" href="https://fonts.googleapis.com">'
+                    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+                    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700'
+                    '&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap">'
+                    f'<link rel="stylesheet" href="/static/ui.css?v={ASSET_VERSION}">'
+                    # Apply saved theme/font before first paint (no light/dark flash).
+                    "<script>try{var d=document.documentElement,l=localStorage;"
+                    "if(l.getItem('sp_theme')==='dark')d.setAttribute('data-theme','dark');"
+                    "var f=l.getItem('sp_font');if(f)d.setAttribute('data-font',f);}catch(e){}</script>"
+                    f'<script defer src="/static/ui.js?v={ASSET_VERSION}"></script>'
+                )
+                resp.set_data(body.replace("</head>", head_extra + _BFCACHE_GUARD + "</head>", 1))
+    except Exception:
+        app.logger.debug("head injection skipped", exc_info=True)
+    return resp
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0, private"
     resp.headers["Pragma"] = "no-cache"
     resp.headers["Expires"] = "0"
@@ -1274,7 +1340,14 @@ def index():
                     "down_payment_1_paid": False, "down_payment_2_paid": False
                 })
                 paid, arrear, _ = stats(rec, m, setting)
-                item["year_summaries"].append({"year": yi, "paid": paid, "arrear": arrear})
+                mand = list(setting.get("mandatory_months") or [True] * 12)
+                mand = [(bool(x) if i < len(mand) else True) for i, x in enumerate((mand + [True] * 12)[:12])]
+                pays = ((list(rec.get("payments") or []) + [False] * 12)[:12])
+                mand_total = sum(mand)
+                mand_paid = sum(1 for i in range(12) if mand[i] and pays[i])
+                pct = int(round(mand_paid * 100 / mand_total)) if mand_total else 100
+                item["year_summaries"].append({"year": yi, "paid": paid, "arrear": arrear,
+                                               "mand_paid": mand_paid, "mand_total": mand_total, "pct": pct})
             member_list.append(item)
         active_members = member_list
     committee = committee_all() if logged_member else []
@@ -1493,9 +1566,10 @@ def login():
         if valid:
             session.clear()
             session["admin"] = True
+            session["last_active"] = int(datetime.now(timezone.utc).timestamp())
             return redirect(request.args.get("next") or url_for("index"))
         return render_template("login.html", error="পাসওয়ার্ড সঠিক নয়।", site_content=get_site_content())
-    return render_template("login.html", error=None, site_content=get_site_content())
+    return render_template("login.html", error=("১০ মিনিট নিষ্ক্রিয় থাকায় নিরাপত্তার জন্য স্বয়ংক্রিয়ভাবে লগআউট হয়েছে। অনুগ্রহ করে আবার লগইন করুন।" if request.args.get("expired") else None), site_content=get_site_content())
 
 
 @app.route("/admin/admin-password", methods=["POST"])
@@ -1543,15 +1617,20 @@ def member_login():
         if valid:
             session.clear()
             session["member"] = True
+            session["last_active"] = int(datetime.now(timezone.utc).timestamp())
             return redirect(request.args.get("next") or url_for("index"))
         return render_template("member_login.html", error="ইমেইল বা পাসওয়ার্ড সঠিক নয়।", site_content=get_site_content())
-    return render_template("member_login.html", error=None, site_content=get_site_content())
+    return render_template("member_login.html", error=("১০ মিনিট নিষ্ক্রিয় থাকায় নিরাপত্তার জন্য স্বয়ংক্রিয়ভাবে লগআউট হয়েছে। অনুগ্রহ করে আবার লগইন করুন।" if request.args.get("expired") else None), site_content=get_site_content())
 
 
-@app.route("/logout")
+@app.route("/logout", methods=["GET", "POST"])
 def logout():
+    """Logout only via POST (a form button), so another site cannot log people out by a link/image."""
+    if request.method != "POST":
+        return redirect(url_for("index"))
+    was_admin = bool(session.get("admin"))
     session.clear()
-    return redirect(url_for("member_login"))
+    return redirect(url_for("login" if was_admin else "member_login"), code=303)
 
 
 @app.route("/admin/member-login-settings", methods=["POST"])

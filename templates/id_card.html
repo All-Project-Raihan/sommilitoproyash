@@ -1,6 +1,6 @@
 <!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>আইডি কার্ড — {{member.name}}</title><link rel="stylesheet" href="/static/style.css"></head>
 <body class="private-area" style="--site-bg-image:url('{{ site_content.private_background_url|e if site_content is defined else "" }}');">
-<header class="print-actions"><a class="brand" href="/"><img src="/static/logo.svg" alt="সম্মিলিত প্রয়াস"></a><nav><a href="/member/{{member.id}}"><img class="nav-home-icon" src="/static/house.svg" alt="">প্রোফাইলে ফিরুন</a><a href="/logout">Logout</a></nav></header>
+<header class="print-actions"><a class="brand" href="/"><img src="/static/logo.svg" alt="সম্মিলিত প্রয়াস"></a><nav><a href="/member/{{member.id}}"><img class="nav-home-icon" src="/static/house.svg" alt="">প্রোফাইলে ফিরুন</a><form method="post" action="/logout" class="logout-form"><button type="submit" class="nav-logout">Logout</button></form></nav></header>
 <main>
 <div class="panel print-actions"><h2>🎫 আমার মেম্বারশিপ আইডি কার্ড</h2><p class="note">এই কার্ডটি প্রিন্ট বা PDF হিসেবে সেভ করতে ব্রাউজারের Print অপশন ব্যবহার করুন (Ctrl+P / Cmd+P)।</p><button class="button" onclick="window.print()">🖨 Print / Save as PDF</button></div>
 <div class="id-card-wrap">

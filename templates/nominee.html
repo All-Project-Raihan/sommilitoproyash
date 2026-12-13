@@ -2,7 +2,7 @@
 <html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Private Nominee — {{member.name}}</title><link rel="stylesheet" href="/static/style.css"></head>
 <body class="private-area" style="--site-bg-image:url('{{ site_content.private_background_url|e if site_content is defined else "" }}');"><header><a class="brand" href="/"><img src="/static/logo.svg" alt="সম্মিলিত প্রয়াস"></a>
-<nav><a href="/"><img class="nav-home-icon" src="/static/house.svg" alt="">Home</a>{% if admin %}<a href="/admin">Admin</a>{% endif %}<a href="/logout">Logout</a></nav></header><main>
+<nav><a href="/"><img class="nav-home-icon" src="/static/house.svg" alt="">Home</a>{% if admin %}<a href="/admin">Admin</a>{% endif %}<form method="post" action="/logout" class="logout-form"><button type="submit" class="nav-logout">Logout</button></form></nav></header><main>
 <div class="panel">
 <div class="section-title"><span>🔒</span><h2>Private Nominee Information</h2></div>
 <p class="note"><strong>Member:</strong> {{member.name}}</p>

@@ -33,9 +33,9 @@
         var progress = Math.min(1, (ts - start) / duration);
         var eased = 1 - Math.pow(1 - progress, 3);
         var value = Math.round(target * eased);
-        el.textContent = new Intl.NumberFormat('en-US').format(value);
+        el.textContent = new Intl.NumberFormat('en-IN').format(value);
         if(progress < 1) requestAnimationFrame(step);
-        else el.textContent = new Intl.NumberFormat('en-US').format(target);
+        else el.textContent = new Intl.NumberFormat('en-IN').format(target);
       }
       requestAnimationFrame(step);
     });

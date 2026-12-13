@@ -1,3 +1,13 @@
+## Version 7.0.0
+- Display settings panel (Aa button): Light/Dark theme, Hind Siliguri / Noto Sans Bengali font choice with sample, English/Bengali digits.
+- Numbers use lakh/crore grouping (12,50,000); dates show in Bengali (২ নভেম্বর ২০২৬, রাত ১০:৩০, Bangladesh time).
+- Member list: per-year payment progress bars (Mandatory months paid).
+- Mobile-first tables: cards on small screens (monthly admin grid becomes a 4-column grid).
+- Auto logout after 10 minutes of inactivity (warning 60s before; env IDLE_TIMEOUT_SECONDS to change).
+- Logout is now POST-only; other open tabs log out too.
+- Admin confirmation dialogs for risky actions (payment toggles, delete, year delete needs typing the year, settings, password).
+- No Supabase migration needed.
+
 
 ## Version 6.6.6
 - Member Page-এ public notice board নেই; member notice behaviour অপরিবর্তিত।
