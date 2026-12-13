@@ -35,6 +35,41 @@ def local_now():
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-this-secret-key")
+
+# --- Session cookie hardening -------------------------------------------------
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    # Render sets RENDER=true; keep cookies HTTPS-only live, but allow plain http locally.
+    SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")) or os.environ.get("SESSION_COOKIE_SECURE") == "1",
+)
+
+# Tiny guard injected into every HTML page. If the browser restores a page from its
+# back/forward cache (e.g. after Logout -> Back), it forces a fresh request, so the
+# server decides again whether the visitor is still logged in.
+_BFCACHE_GUARD = (
+    "<script>/*bfcache-guard*/window.addEventListener('pageshow',function(e){"
+    "if(e.persisted){window.location.reload();}});</script>"
+)
+
+
+@app.after_request
+def prevent_page_caching(resp):
+    """Never let the browser cache logged-in pages (fixes 'Back' after Logout)."""
+    if request.path.startswith("/static/"):
+        return resp
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0, private"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    resp.headers.add("Vary", "Cookie")
+    try:
+        if resp.mimetype == "text/html" and not resp.direct_passthrough:
+            body = resp.get_data(as_text=True)
+            if "</head>" in body and "bfcache-guard" not in body:
+                resp.set_data(body.replace("</head>", _BFCACHE_GUARD + "</head>", 1))
+    except Exception:
+        app.logger.debug("bfcache guard injection skipped", exc_info=True)
+    return resp
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "Sommilito@123")
 MEMBER_EMAIL_DEFAULT = os.environ.get("MEMBER_EMAIL", "member@sommilitoproyash.com")
 MEMBER_PASSWORD_DEFAULT = os.environ.get("MEMBER_PASSWORD", "")
