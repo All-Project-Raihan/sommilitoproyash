@@ -1,3 +1,6 @@
+## Version 7.0.1
+- Fix: very tall sections (member list with progress bars) stayed invisible because the scroll-reveal needed 15% of the section visible. Now reveals as soon as it enters the screen, with a 2.5s safety net.
+
 ## Version 7.0.0
 - Display settings panel (Aa button): Light/Dark theme, Hind Siliguri / Noto Sans Bengali font choice with sample, English/Bengali digits.
 - Numbers use lakh/crore grouping (12,50,000); dates show in Bengali (২ নভেম্বর ২০২৬, রাত ১০:৩০, Bangladesh time).

@@ -16,7 +16,9 @@
           obs.unobserve(entry.target);
         }
       });
-    }, {threshold: 0.15});
+    }, {threshold: 0, rootMargin: '0px 0px -8% 0px'});
+    // Safety net: never leave a (very tall) section invisible.
+    setTimeout(function(){ items.forEach(function(el){ el.classList.add('in-view'); }); }, 2500);
     items.forEach(function(el){ obs.observe(el); });
   }
 
