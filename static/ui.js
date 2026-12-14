@@ -47,15 +47,24 @@
   }
   root.setAttribute('data-font', getFont());
 
-  var panel, fab;
+  var panel, fab, themeBtn;
   function buildPanel() {
+    var nav = doc.querySelector('header nav');
     fab = doc.createElement('button');
-    fab.type = 'button'; fab.className = 'sp-fab'; fab.setAttribute('aria-label', 'প্রদর্শন সেটিংস');
-    fab.setAttribute('aria-expanded', 'false'); fab.title = 'থিম, ফন্ট ও সংখ্যার ধরন';
+    fab.type = 'button'; fab.setAttribute('aria-label', 'প্রদর্শন সেটিংস');
+    fab.setAttribute('aria-expanded', 'false'); fab.title = 'ফন্ট ও সংখ্যার ধরন';
+    fab.className = nav ? 'sp-nav-btn sp-nav-aa' : 'sp-fab sp-fab-top';
     fab.innerHTML = '<span aria-hidden="true">Aa</span>';
+    if (nav) {
+      // quick dark-mode switch in the header, right beside Login / Logout
+      themeBtn = doc.createElement('button');
+      themeBtn.type = 'button'; themeBtn.className = 'sp-nav-btn sp-nav-theme';
+      themeBtn.addEventListener('click', function () { setTheme(getTheme() === 'dark' ? 'light' : 'dark'); });
+      nav.appendChild(themeBtn); nav.appendChild(fab);
+    }
 
     panel = doc.createElement('div');
-    panel.className = 'sp-panel'; panel.hidden = true; panel.setAttribute('role', 'dialog');
+    panel.className = 'sp-panel' + (nav ? ' sp-panel-top' : ' sp-panel-corner'); panel.hidden = true; panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'প্রদর্শন সেটিংস');
 
     var fontOpts = FONTS.map(function (f) {
@@ -74,7 +83,8 @@
         '<button type="button" class="sp-opt" data-digits-set="bn">১২৩ বাংলা</button></div></div>' +
       '<p class="sp-hint">পছন্দ এই ব্রাউজারে সংরক্ষিত থাকবে।</p>';
 
-    doc.body.appendChild(fab); doc.body.appendChild(panel);
+    if (!nav) doc.body.appendChild(fab);
+    doc.body.appendChild(panel);
 
     fab.addEventListener('click', function () { togglePanel(panel.hidden); });
     panel.addEventListener('click', function (e) {
@@ -96,6 +106,12 @@
   }
   function syncPanel() {
     if (!panel) return;
+    if (themeBtn) {
+      var dk = getTheme() === 'dark';
+      themeBtn.innerHTML = '<span aria-hidden="true">' + (dk ? '☀️' : '🌙') + '</span>';
+      themeBtn.title = dk ? 'লাইট মোডে যান' : 'ডার্ক মোডে যান';
+      themeBtn.setAttribute('aria-label', themeBtn.title);
+    }
     var t = getTheme(), f = getFont(), d = getDigits();
     panel.querySelectorAll('[data-theme-set]').forEach(function (b) { b.classList.toggle('on', b.dataset.themeSet === t); });
     panel.querySelectorAll('[data-font]').forEach(function (b) { b.classList.toggle('on', b.dataset.font === f); });

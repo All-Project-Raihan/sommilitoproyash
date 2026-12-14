@@ -51,11 +51,11 @@ html[data-theme="dark"] .mp-text,html[data-theme="dark"] .mp-money{color:#94a3b8
 @media(prefers-reduced-motion:reduce){.mp-fill{transition:none}}
 
 /* ---------- Settings panel ---------- */
-.sp-fab{position:fixed;left:14px;bottom:14px;z-index:9990;width:46px;height:46px;min-height:46px;padding:0;border-radius:50%;
+.sp-fab{position:absolute;right:14px;top:14px;z-index:9990;width:46px;height:46px;min-height:46px;padding:0;border-radius:50%;
   background:#0f766e;color:#fff;font-weight:800;font-size:1rem;border:2px solid rgba(255,255,255,.7);
   box-shadow:0 8px 22px rgba(15,23,42,.28)}
 .sp-fab:hover{background:#115e59}
-.sp-panel{position:fixed;left:14px;bottom:70px;z-index:9991;width:min(330px,calc(100vw - 28px));max-height:calc(100vh - 100px);overflow:auto;
+.sp-panel{position:fixed;z-index:9991;width:min(330px,calc(100vw - 28px));max-height:calc(100vh - 100px);overflow:auto;
   background:#fff;color:#172033;border:1px solid #cbd5e1;border-radius:16px;padding:14px;box-shadow:0 18px 50px rgba(15,23,42,.3)}
 .sp-panel[hidden]{display:none}
 .sp-panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
@@ -131,3 +131,11 @@ html[data-theme="dark"] .sp-type input{background:#0f172a;color:#e2e8f0;border-c
 }
 @media print{table.rt{display:table!important;min-width:0}table.rt thead{position:static;height:auto}table.rt tr{display:table-row;box-shadow:none}table.rt td{display:table-cell}table.rt td::before{display:none}}
 html[data-theme="dark"] .hero-stat b{color:#2dd4bf}
+
+/* header buttons next to Login/Logout; panel opens under the header (nothing floats over the content) */
+.sp-nav-btn{min-height:40px;min-width:42px;padding:8px 12px;border-radius:12px;background:#fff;color:#1d4ed8;font-weight:800;border:0}
+.sp-nav-btn:hover{background:#e0f2fe}
+html[data-theme="dark"] .sp-nav-btn{background:#1e293b;color:#e2e8f0;border:1px solid #334155}
+html[data-theme="dark"] .sp-nav-btn:hover{background:#273449}
+.sp-panel-top{top:76px;right:14px;left:auto;bottom:auto}
+.sp-panel-corner{top:64px;right:14px;left:auto;bottom:auto}
