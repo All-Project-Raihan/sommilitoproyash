@@ -1,3 +1,7 @@
+## Version 7.0.3
+- Member list (desktop/laptop): large round photo on the right of each card, progress bars stay inside the card; mobile unchanged.
+- New 'সদস্যদের নামের তালিকা' (collapsible name index) above the member list; clicking a name jumps to and highlights that member's card.
+
 ## Version 7.0.2
 - Dark-mode (🌙/☀️) and Aa (font/digits) buttons now sit in the header next to Login/Logout; nothing floats over the content while scrolling.
 
