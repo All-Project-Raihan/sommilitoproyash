@@ -1,3 +1,6 @@
+## Version 7.0.2
+- Dark-mode (🌙/☀️) and Aa (font/digits) buttons now sit in the header next to Login/Logout; nothing floats over the content while scrolling.
+
 ## Version 7.0.1
 - Fix: very tall sections (member list with progress bars) stayed invisible because the scroll-reveal needed 15% of the section visible. Now reveals as soon as it enters the screen, with a 2.5s safety net.
 

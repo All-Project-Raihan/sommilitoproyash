@@ -48,7 +48,7 @@ app.config.update(
 IDLE_TIMEOUT_SECONDS = int(os.environ.get("IDLE_TIMEOUT_SECONDS", "600"))  # 10 minutes
 IDLE_GRACE_SECONDS = 120   # server allows a little extra; the browser enforces the strict 10 minutes
 IDLE_WARNING_SECONDS = 60  # browser shows a "still there?" warning this long before logout
-ASSET_VERSION = "7.0.1"
+ASSET_VERSION = "7.0.2"
 
 # Tiny guard injected into every HTML page. If the browser restores a page from its
 # back/forward cache (e.g. after Logout -> Back), it forces a fresh request, so the
