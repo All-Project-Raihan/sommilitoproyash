@@ -169,3 +169,14 @@ html[data-theme="dark"] .mi-list a{color:#e2e8f0}
 html[data-theme="dark"] .mi-list a:hover{background:#273449}
 html[data-theme="dark"] .mi-av{background:#334155}
 @media(max-width:600px){.mi-list{grid-template-columns:1fr}}
+
+/* ---------- App install (PWA) ---------- */
+.sp-nav-install{background:#16a34a;color:#fff;white-space:nowrap}
+.sp-nav-install:hover{background:#15803d}
+html[data-theme="dark"] .sp-nav-install{background:#166534;color:#fff;border:1px solid #22c55e}
+.sp-nav-install[hidden],.sp-install-opt[hidden]{display:none!important}
+.sp-install-opt{width:100%}
+.sp-install-group:has(.sp-install-opt[hidden]){display:none}
+.sp-steps{text-align:left;line-height:1.8;margin:10px 0 4px;padding-left:22px}
+@media (max-width:520px){.sp-nav-install .sp-install-txt{display:none}}
+@media print{.sp-nav-install{display:none!important}}

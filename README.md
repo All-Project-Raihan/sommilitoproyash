@@ -1,3 +1,10 @@
+## Version 7.1.0
+- App install (PWA): the site can now be installed as an app on Android, iPhone/iPad and desktop.
+- Green "📲 ইন্সটল" button in the header (and "অ্যাপ" row in the Aa settings panel); hidden automatically once the app is installed. On iOS/other browsers it shows step-by-step instructions.
+- New: /manifest.webmanifest, /sw.js (service worker), /offline page, app icons in static/icons/.
+- Privacy: the service worker never caches HTML pages or member data — only static files. Offline shows a friendly fallback page.
+- Needs HTTPS (Render provides it). No Supabase migration needed.
+
 ## Version 7.0.3
 - Member list (desktop/laptop): large round photo on the right of each card, progress bars stay inside the card; mobile unchanged.
 - New 'সদস্যদের নামের তালিকা' (collapsible name index) above the member list; clicking a name jumps to and highlights that member's card.

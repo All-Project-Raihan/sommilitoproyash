@@ -48,7 +48,7 @@ app.config.update(
 IDLE_TIMEOUT_SECONDS = int(os.environ.get("IDLE_TIMEOUT_SECONDS", "600"))  # 10 minutes
 IDLE_GRACE_SECONDS = 120   # server allows a little extra; the browser enforces the strict 10 minutes
 IDLE_WARNING_SECONDS = 60  # browser shows a "still there?" warning this long before logout
-ASSET_VERSION = "7.0.3"
+ASSET_VERSION = "7.1.0"
 
 # Tiny guard injected into every HTML page. If the browser restores a page from its
 # back/forward cache (e.g. after Logout -> Back), it forces a fresh request, so the
@@ -70,7 +70,7 @@ def _auth_role():
 @app.before_request
 def enforce_idle_timeout():
     """Log out members/admin who have been inactive for IDLE_TIMEOUT_SECONDS."""
-    if request.path.startswith("/static/") or request.path == "/cron/reminders":
+    if request.path.startswith("/static/") or request.path in ("/cron/reminders", "/manifest.webmanifest", "/sw.js", "/offline"):
         return None
     if not (session.get("admin") or session.get("member")):
         return None
@@ -85,6 +85,49 @@ def enforce_idle_timeout():
     # A keep-alive ping from the browser means the person is really active.
     session["last_active"] = now
     return None
+
+
+# --- PWA (installable app) -----------------------------------------------------
+@app.route("/manifest.webmanifest")
+def pwa_manifest():
+    data = {
+        "id": "/",
+        "name": "সম্মিলিত প্রয়াস",
+        "short_name": "সম্মিলিত প্রয়াস",
+        "description": "সম্মিলিত প্রয়াস — সদস্য ও চাঁদা ব্যবস্থাপনা",
+        "lang": "bn",
+        "dir": "ltr",
+        "start_url": "/?source=pwa",
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "portrait-primary",
+        "background_color": "#f4f8ff",
+        "theme_color": "#2563eb",
+        "icons": [
+            {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/static/icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+            {"src": "/static/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+        ],
+    }
+    resp = Response(json.dumps(data, ensure_ascii=False), mimetype="application/manifest+json")
+    return resp
+
+
+@app.route("/sw.js")
+def pwa_service_worker():
+    """Service worker must be served from the site root so its scope covers every page."""
+    path = os.path.join(app.root_path, "static", "sw.js")
+    with open(path, encoding="utf-8") as fh:
+        body = fh.read().replace("__ASSET_VERSION__", ASSET_VERSION)
+    resp = Response(body, mimetype="application/javascript")
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
+
+
+@app.route("/offline")
+def pwa_offline():
+    return render_template("offline.html")
 
 
 @app.route("/session/keepalive", methods=["POST"])
@@ -109,6 +152,15 @@ def prevent_page_caching(resp):
                 head_extra = (
                     f'<meta name="sp-auth" content="{_auth_role()}">'
                     f'<meta name="sp-idle" content="{IDLE_TIMEOUT_SECONDS},{IDLE_WARNING_SECONDS}">'
+                    # PWA: lets the site be installed as an app (Android/Desktop/iOS)
+                    f'<link rel="manifest" href="/manifest.webmanifest?v={ASSET_VERSION}">'
+                    '<meta name="theme-color" content="#2563eb">'
+                    '<meta name="mobile-web-app-capable" content="yes">'
+                    '<meta name="apple-mobile-web-app-capable" content="yes">'
+                    '<meta name="apple-mobile-web-app-title" content="সম্মিলিত প্রয়াস">'
+                    '<meta name="apple-mobile-web-app-status-bar-style" content="default">'
+                    '<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">'
+                    '<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png">'
                     '<link rel="preconnect" href="https://fonts.googleapis.com">'
                     '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
                     '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700'

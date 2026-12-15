@@ -60,6 +60,7 @@
       themeBtn = doc.createElement('button');
       themeBtn.type = 'button'; themeBtn.className = 'sp-nav-btn sp-nav-theme';
       themeBtn.addEventListener('click', function () { setTheme(getTheme() === 'dark' ? 'light' : 'dark'); });
+      nav.appendChild(makeInstallBtn('sp-nav-btn sp-nav-install', '<span aria-hidden="true">📲</span> <span class="sp-install-txt">ইন্সটল</span>'));
       nav.appendChild(themeBtn); nav.appendChild(fab);
     }
 
@@ -81,7 +82,9 @@
       '<div class="sp-group"><span class="sp-label">সংখ্যা</span><div class="sp-seg">' +
         '<button type="button" class="sp-opt" data-digits-set="en">123 ইংরেজি</button>' +
         '<button type="button" class="sp-opt" data-digits-set="bn">১২৩ বাংলা</button></div></div>' +
+      '<div class="sp-group sp-install-group"><span class="sp-label">অ্যাপ</span></div>' +
       '<p class="sp-hint">পছন্দ এই ব্রাউজারে সংরক্ষিত থাকবে।</p>';
+    panel.querySelector('.sp-install-group').appendChild(makeInstallBtn('sp-opt sp-install-opt', '📲 অ্যাপ ইন্সটল করুন'));
 
     if (!nav) doc.body.appendChild(fab);
     doc.body.appendChild(panel);
@@ -116,6 +119,52 @@
     panel.querySelectorAll('[data-theme-set]').forEach(function (b) { b.classList.toggle('on', b.dataset.themeSet === t); });
     panel.querySelectorAll('[data-font]').forEach(function (b) { b.classList.toggle('on', b.dataset.font === f); });
     panel.querySelectorAll('[data-digits-set]').forEach(function (b) { b.classList.toggle('on', b.dataset.digitsSet === d); });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 1b. App install (PWA)                                               */
+  /* ------------------------------------------------------------------ */
+  var deferredInstall = null, installBtns = [];
+  var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  var UA = navigator.userAgent || '';
+  var IS_IOS = /iphone|ipad|ipod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault(); deferredInstall = e; refreshInstallUi();
+  });
+  window.addEventListener('appinstalled', function () {
+    deferredInstall = null; isStandalone = true; refreshInstallUi();
+    dialog({ title: 'অ্যাপ ইন্সটল হয়েছে', level: 'info', noCancel: true, okText: 'ঠিক আছে',
+      html: 'এখন হোম স্ক্রিন / অ্যাপ লিস্ট থেকে <b>সম্মিলিত প্রয়াস</b> খুলতে পারবেন।' });
+  });
+
+  function refreshInstallUi() {
+    installBtns.forEach(function (b) { b.hidden = isStandalone; });
+  }
+  function makeInstallBtn(cls, html) {
+    var b = doc.createElement('button');
+    b.type = 'button'; b.className = cls; b.innerHTML = html;
+    b.title = 'সম্মিলিত প্রয়াস অ্যাপ হিসেবে ইন্সটল করুন'; b.setAttribute('aria-label', b.title);
+    b.hidden = isStandalone;
+    b.addEventListener('click', installApp);
+    installBtns.push(b); return b;
+  }
+  function installApp() {
+    if (deferredInstall) {
+      var ev = deferredInstall; deferredInstall = null;
+      ev.prompt();
+      if (ev.userChoice) ev.userChoice.then(function () { refreshInstallUi(); });
+      return;
+    }
+    var steps = IS_IOS
+      ? '<ol class="sp-steps"><li>Safari-র নিচে <b>Share</b> বাটন (⬆️) চাপুন</li><li>নিচে স্ক্রল করে <b>“Add to Home Screen”</b> চাপুন</li><li>ডানে উপরে <b>Add</b> চাপুন</li></ol><p class="sp-hint">iPhone/iPad-এ শুধু Safari ব্রাউজার থেকে ইন্সটল করা যায়।</p>'
+      : '<ol class="sp-steps"><li>ব্রাউজারের মেনু (⋮) খুলুন</li><li><b>“Install app”</b> বা <b>“Add to Home screen”</b> চাপুন</li><li>নিশ্চিত করুন</li></ol><p class="sp-hint">Chrome / Edge / Samsung Internet-এ এই অপশন পাওয়া যায়। অপশন না দেখালে পেজটি একবার রিফ্রেশ করে আবার চেষ্টা করুন।</p>';
+    dialog({ title: 'অ্যাপ ইন্সটল করুন', level: 'info', noCancel: true, okText: 'বুঝেছি', html: steps });
+  }
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () { /* ignore */ });
+    });
   }
 
   /* ------------------------------------------------------------------ */
