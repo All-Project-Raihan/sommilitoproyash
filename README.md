@@ -1,3 +1,14 @@
+## Version 7.2.1
+- Request form now has both: the sender's number/account (প্রেরক) and the receiving number/account (প্রাপক), both mandatory for non-cash. Run `v7.2.1_supabase_migration.sql` once (after v7.2.0's).
+
+## Version 7.2.0
+- **Personal member login** (member no. or mobile + own password). Admin creates 6-digit temporary passwords (Admin → 💳 জমা → ⚙️ সেটিংস); member must change it at first login. 5 wrong tries lock that member for 15 min.
+- **Common login stays, but view-only.** Admin can switch either login method off (not both) from the same settings page.
+- **Payment request workflow** (monthly chanda, down payments, other heads): member sends request with method, TrxID, sender number, date, amount, months, slip (private storage) → treasurer verifies (can correct months/amount) and forwards, or cancels with a reason → admin gives final approval (monthly grid / down payment update automatically, receipt no. SP-YYYY-00001) or returns/cancels with a reason.
+- Treasurer is one member (chosen by admin). Treasurer can enter cash for any member; those go straight to admin. Treasurer's own payments also go straight to admin.
+- Pending badge in the header + banner on every page; members see updates on their own requests. Full audit trail per request. Duplicate TrxID and already-paid/pending months are blocked.
+- **Run `v7.2.0_supabase_migration.sql` once** in Supabase before using. New files: payments.py, static/pay.css, static/pay.js, templates/pay_*.html.
+
 ## Version 7.1.0
 - App install (PWA): the site can now be installed as an app on Android, iPhone/iPad and desktop.
 - Green "📲 ইন্সটল" button in the header (and "অ্যাপ" row in the Aa settings panel); hidden automatically once the app is installed. On iOS/other browsers it shows step-by-step instructions.

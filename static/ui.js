@@ -497,6 +497,48 @@
     }, true);
   }
 
+
+  /* ------------------------------------------------------------------ */
+  /* 7. Payment requests: header link + pending banner + confirm forms   */
+  /* ------------------------------------------------------------------ */
+  function setupPayNav() {
+    var info = meta('sp-pay'); if (!info) return;
+    var parts = info.split('|'), kind = parts[0], count = parseInt(parts[1], 10) || 0;
+    var nav = doc.querySelector('header nav');
+    var onPay = location.pathname.indexOf('/pay') === 0;
+    if (nav && !IS_REPORT) {
+      var a = doc.createElement('a');
+      a.href = '/pay'; a.className = 'sp-nav-pay';
+      a.innerHTML = '💳 জমা' + (count > 0 ? '<span class="sp-badge" aria-label="' + count + 'টি অপেক্ষমাণ">' + count + '</span>' : '');
+      nav.insertBefore(a, nav.firstChild);
+    }
+    if (count > 0 && !onPay && !IS_REPORT) {
+      var main = doc.querySelector('main'); if (!main) return;
+      var msg = kind === 'admin' ? count + 'টি জমার রিকোয়েস্ট আপনার চূড়ান্ত অনুমোদনের অপেক্ষায়'
+        : kind === 'treasurer' ? count + 'টি আইটেম আপনার নজরে আছে — যাচাইয়ের অপেক্ষমাণ রিকোয়েস্ট বা আপডেট'
+        : 'আপনার জমার রিকোয়েস্টে ' + count + 'টি নতুন আপডেট আছে';
+      var b = doc.createElement('div'); b.className = 'sp-pay-banner';
+      b.innerHTML = '<a href="/pay"><span>⏳ ' + msg + '</span><span>দেখুন →</span></a>';
+      main.insertBefore(b, main.firstChild);
+    }
+  }
+  function setupDataConfirm() {
+    doc.addEventListener('submit', function (e) {
+      var form = e.target;
+      if (!form || form.tagName !== 'FORM' || !form.hasAttribute('data-sp-confirm')) return;
+      if (form.dataset.spOk === '1') { delete form.dataset.spOk; return; }
+      if (!form.checkValidity()) return; // let the browser show its own messages first
+      e.preventDefault(); e.stopImmediatePropagation();
+      var submitter = e.submitter;
+      dialog({ level: 'warn', title: 'নিশ্চিত করুন', html: '', okText: 'হ্যাঁ, চালিয়ে যান',
+        onOk: function () {
+          form.dataset.spOk = '1';
+          if (form.requestSubmit) { try { form.requestSubmit(submitter || undefined); return; } catch (err) { /* fall through */ } }
+          form.submit();
+        } }).box.querySelector('.sp-dialog-body').textContent = form.getAttribute('data-sp-confirm');
+    }, true);
+  }
+
   /* ------------------------------------------------------------------ */
   function init() {
     IS_REPORT = !!doc.querySelector('.print-report');
@@ -507,11 +549,13 @@
     setupLogout();
     setupIdle();
     setupAdminConfirm();
+    setupDataConfirm();
+    setupPayNav();
     // animate progress bars when they appear
     requestAnimationFrame(function () { doc.body.classList.add('sp-ready'); });
   }
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', init); else init();
 
   // tiny public hook for other scripts (charts)
-  window.SP = { digits: getDigits, toBn: toBnDigits, group: indianGroup };
+  window.SP = { digits: getDigits, toBn: toBnDigits, group: indianGroup, dialog: dialog };
 })();

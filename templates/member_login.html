@@ -1,22 +1,40 @@
 <!doctype html>
 <html lang="bn">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Member Login — সম্মিলিত প্রয়াস</title><link rel="stylesheet" href="/static/style.css"></head>
+<title>Member Login — সম্মিলিত প্রয়াস</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/pay.css?v=7.2.0"></head>
 <body class="auth-page" style="--site-bg-image:url('{{ site_content.home_background_url|e if site_content is defined else "" }}');">
 <main class="auth-shell">
   <section class="auth-card">
-    <div class="auth-brand"><img src="/static/logo.svg" alt="সম্মিলিত প্রয়াস"><span>Member Portal</span></div>
+    <div class="auth-brand"><img src="/static/logo.svg" alt="সম্মিলিত প্রয়াস"><span>Member Portal</span></div>
     <div class="auth-icon">🔐</div>
     <h1>Member Login</h1>
-    <p class="auth-subtitle">সমিতির সদস্যদের জন্য নিরাপদ Common Login</p>
+    {% if personal_on and master_on %}
+    <div class="login-tabs" role="tablist">
+      <a role="tab" class="{{ 'on' if tab=='personal' }}" href="/member-login?tab=personal{% if request.args.get('next') %}&next={{request.args.get('next')|urlencode}}{% endif %}">👤 ব্যক্তিগত লগইন</a>
+      <a role="tab" class="{{ 'on' if tab=='master' }}" href="/member-login?tab=master{% if request.args.get('next') %}&next={{request.args.get('next')|urlencode}}{% endif %}">👥 যৌথ লগইন</a>
+    </div>
+    {% endif %}
     {% if error %}<div class="error">{{error}}</div>{% endif %}
-    <form method="post" class="auth-form">
+    {% if tab=='personal' and personal_on %}
+    <p class="auth-subtitle">সদস্য নম্বর ও নিজের পাসওয়ার্ড দিয়ে ঢুকুন — রিকোয়েস্ট পাঠানো ও সব তথ্য দেখা যাবে</p>
+    <form method="post" class="auth-form"><input type="hidden" name="login_type" value="personal">
+      <label>সদস্য নম্বর (বা মোবাইল নম্বর)</label><input type="text" name="member_no" inputmode="numeric" autocomplete="username" placeholder="যেমন: 12" required>
+      <label>পাসওয়ার্ড</label><input type="password" name="password" autocomplete="current-password" placeholder="আপনার ব্যক্তিগত পাসওয়ার্ড" required>
+      <button type="submit">Login</button>
+    </form>
+    <p class="auth-note">পাসওয়ার্ড না থাকলে বা ভুলে গেলে অ্যাডমিনের সাথে যোগাযোগ করুন।</p>
+    {% elif master_on %}
+    <p class="auth-subtitle">সমিতির সদস্যদের জন্য Common Login — <b>শুধু দেখা যায়</b></p>
+    <form method="post" class="auth-form"><input type="hidden" name="login_type" value="master">
       <label>Common Email</label><input type="email" name="email" autocomplete="username" placeholder="আপনার Common Email" required>
       <label>Common Password</label><input type="password" name="password" autocomplete="current-password" placeholder="আপনার Common Password" required>
       <button type="submit">Login to Member Portal</button>
     </form>
+    <p class="auth-note">যৌথ লগইনে জমার রিকোয়েস্ট পাঠানো যায় না; তার জন্য ব্যক্তিগত লগইন ব্যবহার করুন।</p>
+    {% else %}
+    <p class="auth-subtitle">বর্তমানে সদস্য লগইন বন্ধ আছে। অ্যাডমিনের সাথে যোগাযোগ করুন।</p>
+    {% endif %}
     <div class="auth-links"><a href="/">← Home</a><a href="/login">Admin Login</a></div>
-    <p class="auth-note">লগইন করার পর সদস্যদের আর্থিক সারাংশ, সদস্য তালিকা, নোটিশ, সভা ও অন্যান্য সংরক্ষিত তথ্য দেখা যাবে।</p>
   </section>
 </main>
 </body></html>

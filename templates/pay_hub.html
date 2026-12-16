@@ -1,0 +1,62 @@
+{% extends "pay_base.html" %}
+{% macro row(r, show_member=True) %}
+<a class="pay-row st-{{r.status}}" href="/pay/{{r.id}}">
+  <div class="pay-row-main">
+    <b>#{{r.id}}{% if show_member %} · {{r.member.name}} (সদস্য নং {{'%02d'|format(r.member.id|int)}}){% endif %}</b>
+    <span>{{ r.labels|join(' · ') }}</span>
+    <small>{{r.method_label}}{% if r.trx_id %} · {{r.trx_id}}{% endif %} · {{r.created_at}}{% if r.source!='member' %} · কোষাধ্যক্ষ এন্ট্রি{% endif %}</small>
+  </div>
+  <div class="pay-row-side"><strong>{{r.amount|money}} ৳</strong><span class="pay-badge st-{{r.status}}">{{r.status_label}}</span></div>
+</a>
+{% endmacro %}
+{% block title %}জমা ও রিকোয়েস্ট{% endblock %}
+{% block content %}
+<section class="panel pay-head">
+  <h1>💳 জমা ও রিকোয়েস্ট</h1>
+  <div class="pay-actions">
+    {% if actor.role in ('member','treasurer') %}<a class="button pay-primary" href="/pay/new">➕ নতুন জমার রিকোয়েস্ট</a>{% endif %}
+    {% if actor.role=='treasurer' %}<a class="button" href="/pay/new">🧾 ক্যাশ/অন্য সদস্যের পক্ষে এন্ট্রি</a>{% endif %}
+    {% if actor.role=='admin' %}<a class="button" href="/admin/pay-settings">⚙️ কোষাধ্যক্ষ, লগইন ও পাসওয়ার্ড ব্যবস্থাপনা</a>{% endif %}
+    {% if actor.role in ('member','treasurer') %}<a class="button" href="/me/password">🔑 পাসওয়ার্ড পরিবর্তন</a>{% endif %}
+  </div>
+  <p class="pay-note">নিয়ম: সদস্য জমা দিয়ে রিকোয়েস্ট পাঠান → কোষাধ্যক্ষ যাচাই করে ফরোয়ার্ড করেন → অ্যাডমিন চূড়ান্ত অনুমোদন দিলে হিসাব আপডেট হয় ও সবার জন্য দেখা যায়।</p>
+</section>
+
+{% if not schema_ok %}
+<div class="flash error">এই সুবিধা চালু করতে Supabase SQL Editor-এ <b>v7.2.0_supabase_migration.sql</b> একবার Run করুন।</div>
+{% endif %}
+
+{% if actor.role=='viewer' %}
+<section class="panel"><h2>👀 যৌথ লগইনে শুধু দেখা যায়</h2><p>জমার রিকোয়েস্ট পাঠাতে সদস্য নম্বর ও ব্যক্তিগত পাসওয়ার্ড দিয়ে লগইন করুন। পাসওয়ার্ড না থাকলে অ্যাডমিনের কাছ থেকে নিন।</p><p><a class="button pay-primary" href="/member-login?tab=personal">ব্যক্তিগত লগইন</a></p></section>
+{% endif %}
+
+{% if actor.role=='admin' %}
+<section class="panel"><h2>⏳ আপনার চূড়ান্ত অনুমোদনের অপেক্ষায় ({{queue_admin|length}})</h2>
+{% for r in queue_admin %}{{ row(r) }}{% else %}<p class="pay-empty">কোনো অপেক্ষমাণ রিকোয়েস্ট নেই। 🎉</p>{% endfor %}</section>
+<section class="panel"><h2>🕓 কোষাধ্যক্ষের যাচাইয়ের অপেক্ষায় ({{waiting_treasurer|length}})</h2>
+{% for r in waiting_treasurer %}{{ row(r) }}{% else %}<p class="pay-empty">নেই।</p>{% endfor %}</section>
+{% endif %}
+
+{% if actor.role=='treasurer' %}
+<section class="panel"><h2>⏳ আপনার যাচাইয়ের অপেক্ষায় ({{queue_treasurer|length}})</h2>
+{% for r in queue_treasurer %}{{ row(r) }}{% else %}<p class="pay-empty">কোনো অপেক্ষমাণ রিকোয়েস্ট নেই। 🎉</p>{% endfor %}</section>
+<section class="panel"><h2>📤 অ্যাডমিনের কাছে অপেক্ষমাণ ({{waiting_treasurer|length}})</h2>
+{% for r in waiting_treasurer %}{{ row(r) }}{% else %}<p class="pay-empty">নেই।</p>{% endfor %}</section>
+{% endif %}
+
+{% if actor.role in ('member','treasurer') %}
+<section class="panel"><h2>📋 আমার রিকোয়েস্ট</h2>
+{% for r in mine %}{{ row(r, False) }}{% else %}<p class="pay-empty">এখনো কোনো রিকোয়েস্ট পাঠাননি।</p>{% endfor %}</section>
+{% endif %}
+
+{% if actor.role in ('admin','treasurer') %}
+<section class="panel"><h2>🗂️ সাম্প্রতিক সম্পন্ন/বাতিল</h2>
+{% for r in history %}{{ row(r) }}{% else %}<p class="pay-empty">নেই।</p>{% endfor %}</section>
+{% endif %}
+
+<section class="panel"><h2>✅ সাম্প্রতিক সম্পন্ন জমা (সবার জন্য দৃশ্যমান)</h2>
+{% for r in recent_done %}
+<div class="pay-done"><b>{{r.member.name}}</b><span>{{ r.labels|join(' · ') }}</span><small>{{r.completed_at}} · রশিদ {{r.receipt_no}}</small><strong>{{r.amount|money}} ৳</strong></div>
+{% else %}<p class="pay-empty">এখনো কিছু নেই।</p>{% endfor %}
+</section>
+{% endblock %}

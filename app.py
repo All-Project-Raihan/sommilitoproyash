@@ -21,6 +21,7 @@ from email.mime.text import MIMEText
 from email.utils import formataddr
 from urllib.parse import quote
 from PIL import Image
+import payments
 load_dotenv()
 try:
     from zoneinfo import ZoneInfo
@@ -48,7 +49,7 @@ app.config.update(
 IDLE_TIMEOUT_SECONDS = int(os.environ.get("IDLE_TIMEOUT_SECONDS", "600"))  # 10 minutes
 IDLE_GRACE_SECONDS = 120   # server allows a little extra; the browser enforces the strict 10 minutes
 IDLE_WARNING_SECONDS = 60  # browser shows a "still there?" warning this long before logout
-ASSET_VERSION = "7.1.0"
+ASSET_VERSION = "7.2.1"
 
 # Tiny guard injected into every HTML page. If the browser restores a page from its
 # back/forward cache (e.g. after Logout -> Back), it forces a fresh request, so the
@@ -154,6 +155,7 @@ def prevent_page_caching(resp):
                     f'<meta name="sp-idle" content="{IDLE_TIMEOUT_SECONDS},{IDLE_WARNING_SECONDS}">'
                     # PWA: lets the site be installed as an app (Android/Desktop/iOS)
                     f'<link rel="manifest" href="/manifest.webmanifest?v={ASSET_VERSION}">'
+                    + payments.head_meta() +
                     '<meta name="theme-color" content="#2563eb">'
                     '<meta name="mobile-web-app-capable" content="yes">'
                     '<meta name="apple-mobile-web-app-capable" content="yes">'
@@ -1656,23 +1658,19 @@ def update_admin_password():
     return redirect(url_for("admin"))
 
 
+def _master_login_ok(email, password):
+    """The old shared (common) member login: one e-mail + one password for everybody."""
+    saved_email, password_hash = member_credentials()
+    return email == saved_email.lower() and (
+        bool(password_hash) and check_password_hash(password_hash, password)
+        or (not password_hash and MEMBER_PASSWORD_DEFAULT and password == MEMBER_PASSWORD_DEFAULT)
+    )
+
+
 @app.route("/member-login", methods=["GET", "POST"])
 def member_login():
-    if request.method == "POST":
-        email = (request.form.get("email") or "").strip().lower()
-        password = request.form.get("password") or ""
-        saved_email, password_hash = member_credentials()
-        valid = email == saved_email.lower() and (
-            bool(password_hash) and check_password_hash(password_hash, password)
-            or (not password_hash and MEMBER_PASSWORD_DEFAULT and password == MEMBER_PASSWORD_DEFAULT)
-        )
-        if valid:
-            session.clear()
-            session["member"] = True
-            session["last_active"] = int(datetime.now(timezone.utc).timestamp())
-            return redirect(request.args.get("next") or url_for("index"))
-        return render_template("member_login.html", error="ইমেইল বা পাসওয়ার্ড সঠিক নয়।", site_content=get_site_content())
-    return render_template("member_login.html", error=("১০ মিনিট নিষ্ক্রিয় থাকায় নিরাপত্তার জন্য স্বয়ংক্রিয়ভাবে লগআউট হয়েছে। অনুগ্রহ করে আবার লগইন করুন।" if request.args.get("expired") else None), site_content=get_site_content())
+    """Two ways in: personal login (member no + own password) or the common view-only login."""
+    return payments.member_login_view(_master_login_ok)
 
 
 @app.route("/logout", methods=["GET", "POST"])
@@ -2771,6 +2769,14 @@ def print_admin_report_all():
     return render_template("report_all.html", scope="admin", years=years, rows=rows)
 
 
+
+
+payments.init(app, dict(
+    supabase=supabase, members_all=members_all, member_by_id=member_by_id, years_all=years_all,
+    annual_settings_all=annual_settings_all, default_annual_setting=default_annual_setting,
+    records_for_years=records_for_years, get_site_content=get_site_content,
+    ensure_bucket=ensure_bucket, local_now=local_now,
+))
 
 
 if __name__ == "__main__":

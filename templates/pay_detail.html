@@ -1,0 +1,120 @@
+{% extends "pay_base.html" %}
+{% block title %}রিকোয়েস্ট #{{r.id}}{% endblock %}
+{% block content %}
+<section class="panel">
+  <p><a href="/pay">← সব রিকোয়েস্ট</a></p>
+  <div class="pay-title"><h1>রিকোয়েস্ট #{{r.id}}</h1><span class="pay-badge st-{{r.status}}">{{r.status_label}}</span></div>
+
+  {% if r.status=='submitted' and r.return_reason %}<div class="flash error"><b>অ্যাডমিন ফেরত পাঠিয়েছেন:</b> {{r.return_reason}}</div>{% endif %}
+  {% if r.status=='cancelled' %}<div class="flash error"><b>বাতিল করেছেন:</b> {{roles.get(r.cancelled_by, r.cancelled_by)}} — <b>কারণ:</b> {{r.cancel_reason}}</div>{% endif %}
+  {% if r.status=='completed' %}<div class="pay-receipt"><div><small>রশিদ নং</small><b data-nofmt>{{r.receipt_no}}</b></div><div><small>অনুমোদনের সময়</small><b>{{r.completed_at}}</b></div><button type="button" class="button" onclick="window.print()">🖨 রশিদ প্রিন্ট</button></div>{% endif %}
+
+  <div class="pay-grid pay-facts">
+    <div><small>সদস্য</small><b>{{r.member.name}} (নং {{'%02d'|format(r.member.id|int)}})</b></div>
+    <div><small>মোট জমা</small><b>{{r.amount|money}} ৳</b></div>
+    <div><small>পেমেন্টের মাধ্যম</small><b>{{r.method_label}}</b></div>
+    <div><small>জমার তারিখ</small><b>{{r.paid_on or '—'}}</b></div>
+    {% if r.trx_id %}<div><small>Transaction ID</small><b data-nofmt>{{r.trx_id}}</b></div>{% endif %}
+    {% if r.account_no %}<div><small>যে নম্বর/অ্যাকাউন্ট থেকে পাঠানো (প্রেরক)</small><b data-nofmt>{{r.account_no}}</b></div>{% endif %}
+    {% if r.to_account %}<div><small>যে নম্বর/অ্যাকাউন্টে পাঠানো (প্রাপক)</small><b data-nofmt>{{r.to_account}}</b></div>{% endif %}
+    <div><small>রিকোয়েস্টের সময়</small><b>{{r.created_at}}</b></div>
+    <div><small>কে পাঠিয়েছেন</small><b>{% if r.source=='member' %}সদস্য নিজে{% elif r.source=='treasurer' %}কোষাধ্যক্ষ (সদস্যের পক্ষে){% else %}কোষাধ্যক্ষ (নিজের জমা){% endif %}</b></div>
+  </div>
+
+  <h2>কিসের জমা</h2>
+  <ul class="pay-items">{% for l in r.labels %}<li>{{l}}</li>{% endfor %}</ul>
+  {% if expected and (expected - r.amount)|abs > 0.5 and actor.role in ('admin','treasurer') %}
+  <div class="flash error">⚠️ নির্বাচিত মাস/খাত অনুযায়ী প্রত্যাশিত জমা {{expected|money}} ৳, কিন্তু রিকোয়েস্টে {{r.amount|money}} ৳ — মিলিয়ে দেখুন।</div>{% endif %}
+  {% if r.note %}<p><b>সদস্যের মন্তব্য:</b> {{r.note}}</p>{% endif %}
+  {% if r.treasurer_at %}<p class="pay-note">কোষাধ্যক্ষের যাচাই: {{r.treasurer_at}}{% if r.treasurer_amount %} · প্রাপ্ত {{r.treasurer_amount|money}} ৳{% endif %}{% if r.treasurer_note %} · "{{r.treasurer_note}}"{% endif %}</p>{% endif %}
+
+  {% if r.slip_path %}
+  <h2>স্লিপ / পেমেন্ট কপি</h2>
+  {% if r.slip_mime=='application/pdf' %}<p><a class="button" target="_blank" rel="noopener" href="/pay/{{r.id}}/slip">📄 PDF স্লিপ খুলুন</a></p>
+  {% else %}<a href="/pay/{{r.id}}/slip" target="_blank" rel="noopener"><img class="pay-slip" src="/pay/{{r.id}}/slip" alt="জমার স্লিপ" loading="lazy"></a>{% endif %}
+  {% endif %}
+</section>
+
+{# ---------------- Treasurer: verify & forward ---------------- #}
+{% if actor.role=='treasurer' and r.status=='submitted' and not own %}
+<section class="panel pay-action">
+  <h2>🧾 যাচাই করে অ্যাডমিনের কাছে ফরোয়ার্ড</h2>
+  <p class="pay-note">স্লিপ ও আপনার অ্যাকাউন্ট/খাতার সাথে মিলিয়ে দেখুন। কোন কোন মাসের টাকা পেয়েছেন তা নিচে ঠিক করে নিন (প্রয়োজনে বদলাতে পারেন), তারপর ফরোয়ার্ড করুন।</p>
+  <form method="post" action="/pay/{{r.id}}/forward" class="pay-form" id="pay-form">
+    {% set form = {} %}
+    {% include "_pay_picker.html" %}
+    <div class="pay-grid">
+      <div><label for="amount">প্রাপ্ত মোট টাকা *</label><input type="number" name="amount" id="amount" min="1" step="1" required value="{{r.amount|int}}"><small id="amount-warn" class="pay-warn" hidden></small></div>
+      <div><label for="note">কোষাধ্যক্ষের মন্তব্য (ঐচ্ছিক)</label><input name="note" id="note" maxlength="500"></div>
+    </div>
+    <label class="pay-check"><input type="checkbox" name="received" value="1" required> আমি নিশ্চিত করছি, উপরের টাকা পেয়েছি এবং মাস/খাত যাচাই করেছি।</label>
+    <p><button class="pay-primary pay-big" type="submit">✅ যাচাই করে অ্যাডমিনকে ফরোয়ার্ড করুন</button></p>
+  </form>
+  <form method="post" action="/pay/{{r.id}}/cancel" class="pay-form pay-danger" data-sp-confirm="রিকোয়েস্টটি বাতিল করবেন? সদস্য কারণসহ জানতে পারবেন।">
+    <h3>✖ রিকোয়েস্ট বাতিল (কারণ বাধ্যতামূলক)</h3>
+    <textarea name="reason" rows="2" minlength="5" maxlength="500" required placeholder="যেমন: টাকা অ্যাকাউন্টে আসেনি / TrxID মেলেনি"></textarea>
+    <p><button class="pay-danger-btn" type="submit">বাতিল করুন</button></p>
+  </form>
+</section>
+{% endif %}
+
+{# ---------------- Admin: approve / return / cancel ---------------- #}
+{% if actor.role=='admin' and r.status=='forwarded' %}
+<section class="panel pay-action">
+  <h2>🛡️ অ্যাডমিনের চূড়ান্ত সিদ্ধান্ত</h2>
+  <form method="post" action="/pay/{{r.id}}/approve" class="pay-form" data-sp-confirm="অনুমোদন দিলে নির্বাচিত মাস/খাত {{r.member.name}}-এর হিসাবে জমা হিসেবে যুক্ত হবে এবং সবার জন্য দৃশ্যমান হবে। চালিয়ে যাবেন?">
+    <p>অনুমোদন দিলে উপরের তালিকার মাসগুলো <b>{{r.member.name}}</b>-এর মাসিক হিসাবে স্বয়ংক্রিয়ভাবে "জমা" হয়ে যাবে এবং রশিদ নম্বর তৈরি হবে।</p>
+    <button class="pay-primary pay-big" type="submit">✔ অনুমোদন দিন ও হিসাব আপডেট করুন</button>
+  </form>
+  {% if r.source!='treasurer_self' %}
+  <form method="post" action="/pay/{{r.id}}/return" class="pay-form">
+    <input type="hidden" name="back" value="detail">
+    <h3>↩ কোষাধ্যক্ষের কাছে ফেরত (কারণসহ)</h3>
+    <textarea name="reason" rows="2" minlength="5" maxlength="500" required placeholder="কী ঠিক করতে হবে তা লিখুন"></textarea>
+    <p><button type="submit">ফেরত পাঠান</button></p>
+  </form>
+  {% endif %}
+  <form method="post" action="/pay/{{r.id}}/cancel" class="pay-form pay-danger" data-sp-confirm="রিকোয়েস্টটি বাতিল করবেন?">
+    <h3>✖ বাতিল (কারণ বাধ্যতামূলক)</h3>
+    <textarea name="reason" rows="2" minlength="5" maxlength="500" required></textarea>
+    <p><button class="pay-danger-btn" type="submit">বাতিল করুন</button></p>
+  </form>
+</section>
+{% endif %}
+
+{# ---------------- Treasurer: cancel after forwarding ---------------- #}
+{% if actor.role=='treasurer' and r.status=='forwarded' and (not own or r.source=='treasurer_self') %}
+<section class="panel pay-action">
+  <form method="post" action="/pay/{{r.id}}/cancel" class="pay-form pay-danger" data-sp-confirm="ফরোয়ার্ড করা রিকোয়েস্টটি বাতিল করবেন?">
+    <h3>✖ বাতিল (কারণ বাধ্যতামূলক)</h3>
+    <textarea name="reason" rows="2" minlength="5" maxlength="500" required></textarea>
+    <p><button class="pay-danger-btn" type="submit">বাতিল করুন</button></p>
+  </form>
+</section>
+{% endif %}
+
+{# ---------------- Member: withdraw ---------------- #}
+{% if actor.role=='member' and own and r.status=='submitted' %}
+<section class="panel pay-action">
+  <form method="post" action="/pay/{{r.id}}/cancel" class="pay-form" data-sp-confirm="রিকোয়েস্টটি প্রত্যাহার করবেন?">
+    <h3>রিকোয়েস্ট প্রত্যাহার</h3>
+    <p class="pay-note">ভুল হয়ে থাকলে প্রত্যাহার করে নতুন করে পাঠান।</p>
+    <input name="reason" maxlength="300" placeholder="কারণ (ঐচ্ছিক)">
+    <p><button type="submit">প্রত্যাহার করুন</button></p>
+  </form>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>📜 ইতিহাস</h2>
+  <ol class="pay-timeline">
+  {% for e in events %}
+    <li><b>{{actions.get(e.action, e.action)}}</b>
+      <small>{{roles.get(e.actor_role, e.actor_role)}}{% if e.actor_member_id and members.get(e.actor_member_id) %} — {{members[e.actor_member_id].name}}{% endif %} · {{e.created_at}}</small>
+      {% if e.reason %}<p>কারণ/মন্তব্য: {{e.reason}}</p>{% endif %}
+    </li>
+  {% else %}<li>কোনো ইতিহাস নেই।</li>{% endfor %}
+  </ol>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/pay.js?v=7.2.0"></script>{% endblock %}

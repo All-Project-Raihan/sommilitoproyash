@@ -1,0 +1,36 @@
+{# Shared month / down-payment / other-item picker. Needs: picker_years, other_items #}
+<div class="pay-picker" id="pay-picker">
+{% for y in picker_years %}
+<details class="pay-year" {% if loop.first or y.months|selectattr('checked')|list or y.dps|selectattr('checked')|list %}open{% endif %}>
+  <summary><b>{{y.year}} সাল</b><span class="pay-note"> — মাসিক {{y.monthly|money}} ৳</span></summary>
+  <div class="pay-months">
+    {% for m in y.months %}
+    <label class="pay-month {% if m.state %}is-{{m.state}}{% endif %} {% if not m.mandatory %}is-optional{% endif %}">
+      <input type="checkbox" name="m_{{y.year}}_{{m.i}}" value="1" data-amt="{{y.monthly}}" {% if m.state %}disabled{% endif %} {% if m.checked %}checked{% endif %}>
+      <span class="pay-month-name">{{m.name}}</span>
+      <small>{% if m.state=='paid' %}✔ জমা হয়েছে{% elif m.state=='pending' %}⏳ অপেক্ষমাণ{% elif not m.mandatory %}ঐচ্ছিক{% else %}&nbsp;{% endif %}</small>
+    </label>
+    {% endfor %}
+  </div>
+  {% for d in y.dps %}
+  <label class="pay-dp {% if d.state %}is-{{d.state}}{% endif %}">
+    <input type="checkbox" name="d_{{y.year}}_{{d.slot}}" value="1" data-amt="{{d.amount}}" {% if d.state %}disabled{% endif %} {% if d.checked %}checked{% endif %}>
+    <span>ডাউন পেমেন্ট {{d.slot}} — {{d.amount|money}} ৳{% if d.required %} <em>(বাধ্যতামূলক)</em>{% endif %}</span>
+    <small>{% if d.state=='paid' %}✔ জমা হয়েছে{% elif d.state=='pending' %}⏳ অপেক্ষমাণ{% endif %}</small>
+  </label>
+  {% endfor %}
+</details>
+{% endfor %}
+<fieldset class="pay-other">
+  <legend>অন্যান্য খাত (ঐচ্ছিক)</legend>
+  <p class="pay-note">দান, জরিমানা বা অন্য কোনো খাতে জমা দিলে এখানে খাতের নাম ও টাকা লিখুন। এটি রিকোয়েস্ট ও রশিদে থাকবে; অ্যাডমিন প্রয়োজনে আলাদাভাবে হিসাবে তুলবেন।</p>
+  {% for k in [1,2,3] %}
+  {% set o = other_items[k-1] if other_items and other_items|length >= k else None %}
+  <div class="pay-other-row">
+    <input name="o_label_{{k}}" maxlength="80" placeholder="খাতের নাম" value="{{ o.label if o else (form.get('o_label_'~k) if form else '') }}">
+    <input name="o_amt_{{k}}" type="number" min="0" step="1" inputmode="numeric" placeholder="টাকা" data-other value="{{ (o.amt|int) if o else (form.get('o_amt_'~k) if form else '') }}">
+  </div>
+  {% endfor %}
+</fieldset>
+<p class="pay-total" id="pay-total" aria-live="polite"></p>
+</div>

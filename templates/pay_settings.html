@@ -1,0 +1,51 @@
+{% extends "pay_base.html" %}
+{% block title %}কোষাধ্যক্ষ ও লগইন ব্যবস্থাপনা{% endblock %}
+{% block content %}
+<section class="panel">
+  <p><a href="/pay">← জমা ও রিকোয়েস্ট</a></p>
+  <h1>⚙️ কোষাধ্যক্ষ, লগইন ও পাসওয়ার্ড</h1>
+  {% if not schema_ok %}<div class="flash error">আগে Supabase SQL Editor-এ <b>v7.2.0_supabase_migration.sql</b> Run করুন।</div>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>👤 কোষাধ্যক্ষ নির্ধারণ</h2>
+  <form method="post" class="pay-form"><input type="hidden" name="action" value="treasurer">
+    <label for="tm">কোষাধ্যক্ষ (একজন সদস্য)</label>
+    <select name="treasurer_member_id" id="tm"><option value="">— কেউ নেই —</option>
+    {% for m in members if m.get('active', True) %}<option value="{{m.id}}" {% if m.id==treasurer_id %}selected{% endif %}>সদস্য নং {{'%02d'|format(m.id|int)}} — {{m.name}}</option>{% endfor %}</select>
+    <p class="pay-note">কোষাধ্যক্ষ নিজের ব্যক্তিগত লগইনে ঢুকে সদস্যদের রিকোয়েস্ট যাচাই করবেন এবং ক্যাশ জমা এন্ট্রি করতে পারবেন।</p>
+    <button class="pay-primary" type="submit">সংরক্ষণ</button></form>
+</section>
+
+<section class="panel">
+  <h2>🔐 লগইন পদ্ধতি চালু/বন্ধ</h2>
+  <form method="post" class="pay-form"><input type="hidden" name="action" value="logins">
+    <label class="pay-check"><input type="checkbox" name="personal_login_enabled" value="1" {% if st.get('personal_login_enabled','1')!='0' %}checked{% endif %}> <b>ব্যক্তিগত লগইন</b> (সদস্য নম্বর + নিজের পাসওয়ার্ড) — রিকোয়েস্ট পাঠানো যায়</label>
+    <label class="pay-check"><input type="checkbox" name="master_login_enabled" value="1" {% if st.get('master_login_enabled','1')!='0' %}checked{% endif %}> <b>যৌথ লগইন</b> (সবার একই ইমেইল/পাসওয়ার্ড) — শুধু দেখা যায়</label>
+    <p class="pay-note">কোনোটি বন্ধ করলে সেই পদ্ধতিতে ঢুকে থাকা সবাই পরের পেজেই বের হয়ে যাবেন। দুটো একসাথে বন্ধ করা যাবে না।</p>
+    <button class="pay-primary" type="submit">সংরক্ষণ</button></form>
+</section>
+
+<section class="panel">
+  <h2>📌 জমা দেওয়ার নির্দেশনা (ফর্মে দেখাবে)</h2>
+  <form method="post" class="pay-form"><input type="hidden" name="action" value="instructions">
+    <textarea name="pay_instructions" rows="4" maxlength="1000" placeholder="যেমন: বিকাশ (Personal): 01XXXXXXXXX&#10;রকেট: 01XXXXXXXXX-X&#10;ব্যাংক: ... শাখা, হিসাব নং ...">{{st.get('pay_instructions','')}}</textarea>
+    <p class="pay-note">সমিতির বিকাশ/রকেট/ব্যাংক নম্বর এখানে দিলে সদস্যরা রিকোয়েস্ট ফর্মে দেখতে পাবেন। (সদস্যকে নিজের পাঠানো নম্বর আলাদাভাবে দিতেই হবে।)</p>
+    <button class="pay-primary" type="submit">সংরক্ষণ</button></form>
+</section>
+
+<section class="panel">
+  <h2>🗝️ সদস্যদের ব্যক্তিগত পাসওয়ার্ড</h2>
+  <p class="pay-note">প্রত্যেকের জন্য ৬ অঙ্কের অস্থায়ী পাসওয়ার্ড তৈরি হয়; প্রথম লগইনে সদস্য নিজেরটা বদলে নেন। তৈরির পরের পেজে তালিকা <b>একবারই</b> দেখা যায় (প্রিন্ট করে নিন)।</p>
+  <form method="post" action="/admin/pay-credentials" data-sp-confirm="যাদের এখনো পাসওয়ার্ড নেই তাদের সবার জন্য অস্থায়ী পাসওয়ার্ড তৈরি হবে। চালিয়ে যাবেন?"><input type="hidden" name="mode" value="missing"><button class="pay-primary" type="submit">🔑 যাদের পাসওয়ার্ড নেই সবার জন্য তৈরি করুন</button></form>
+  <div class="table-wrap"><table><thead><tr><th>নং</th><th>নাম</th><th>অবস্থা</th><th>কাজ</th></tr></thead><tbody>
+  {% for m in members if m.get('active', True) %}
+  <tr><td>{{'%02d'|format(m.id|int)}}</td><td>{{m.name}}{% if m.id==treasurer_id %} <span class="pay-badge st-forwarded">কোষাধ্যক্ষ</span>{% endif %}</td>
+  <td>{% if not m.get('login_password_hash') %}<span class="pay-badge st-cancelled">পাসওয়ার্ড নেই</span>{% elif m.get('must_change_password', True) %}<span class="pay-badge st-submitted">প্রথম লগইন বাকি</span>{% else %}<span class="pay-badge st-completed">নিজের পাসওয়ার্ড সেট</span>{% endif %}</td>
+  <td class="pay-inline">
+    <form method="post" action="/admin/pay-credentials" data-sp-confirm="{{m.name}}-এর জন্য নতুন অস্থায়ী পাসওয়ার্ড তৈরি হবে (পুরনোটি অকেজো হবে)। চালিয়ে যাবেন?"><input type="hidden" name="mode" value="one"><input type="hidden" name="member_id" value="{{m.id}}"><button type="submit">নতুন পিন তৈরি</button></form>
+    <form method="post"><input type="hidden" name="action" value="set_password"><input type="hidden" name="member_id" value="{{m.id}}"><input name="password" minlength="6" placeholder="নিজে দিন (৬+)" autocomplete="off" required><button type="submit">সেট</button></form>
+  </td></tr>
+  {% endfor %}</tbody></table></div>
+</section>
+{% endblock %}

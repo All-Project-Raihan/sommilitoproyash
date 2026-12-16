@@ -1,0 +1,54 @@
+{% extends "pay_base.html" %}
+{% block title %}নতুন জমার রিকোয়েস্ট{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>➕ নতুন জমার রিকোয়েস্ট</h1>
+  {% if is_treasurer %}
+  <div class="pay-who">
+    <label for="who">কোন সদস্যের নামে জমা?</label>
+    <select id="who" onchange="location.href='/pay/new?member_id='+this.value">
+      {% for m in members %}<option value="{{m.id}}" {% if m.id==target.id %}selected{% endif %}>সদস্য নং {{'%02d'|format(m.id|int)}} — {{m.name}}{% if m.id==actor.member_id %} (আমি){% endif %}</option>{% endfor %}
+    </select>
+    {% if on_behalf %}<p class="pay-note">কোষাধ্যক্ষ হিসেবে এন্ট্রি করলে রিকোয়েস্ট সরাসরি অ্যাডমিনের চূড়ান্ত অনুমোদনের জন্য যাবে।</p>{% endif %}
+  </div>
+  {% else %}
+  <p>সদস্য: <b>{{target.name}}</b> (নং {{'%02d'|format(target.id|int)}})</p>
+  {% endif %}
+  {% if pay_info %}<div class="pay-info"><b>📌 সমিতির জমা দেওয়ার তথ্য</b><div class="preformatted">{{pay_info}}</div></div>{% endif %}
+  {% if error %}<div class="flash error">{{error}}</div>{% endif %}
+
+  <form method="post" enctype="multipart/form-data" class="pay-form" id="pay-form" action="/pay/new?member_id={{target.id}}">
+    <input type="hidden" name="member_id" value="{{target.id}}">
+    <h2>১. কিসের জন্য জমা দিয়েছেন?</h2>
+    <p class="pay-note">যে মাসগুলোর চাঁদা দিয়েছেন সেগুলোতে টিক দিন। একাধিক মাস বা একাধিক বছরও নেওয়া যাবে। ✔ চিহ্নিত মাস আগেই জমা হয়েছে, ⏳ চিহ্নিত মাসের রিকোয়েস্ট ইতোমধ্যে চলছে।</p>
+    {% include "_pay_picker.html" %}
+
+    <h2>২. পেমেন্টের তথ্য</h2>
+    <div class="pay-grid">
+      <div><label for="method">পেমেন্টের মাধ্যম *</label>
+        <select name="method" id="method" required>
+          <option value="">— নির্বাচন করুন —</option>
+          {% for k,v in methods.items() %}{% if k!='cash' or is_treasurer %}<option value="{{k}}" {% if form.get('method')==k %}selected{% endif %}>{{v}}</option>{% endif %}{% endfor %}
+        </select></div>
+      <div><label for="amount">মোট জমার টাকা *</label>
+        <input type="number" name="amount" id="amount" min="1" step="1" inputmode="numeric" required value="{{form.get('amount','')}}">
+        <small id="amount-warn" class="pay-warn" hidden></small></div>
+      <div data-nocash><label for="trx_id">Transaction ID (TrxID) <span id="trx-req">*</span></label>
+        <input name="trx_id" id="trx_id" maxlength="60" autocomplete="off" placeholder="যেমন: 9AB3CD45EF" value="{{form.get('trx_id','')}}"></div>
+      <div data-nocash><label for="account_no">যে নম্বর/অ্যাকাউন্ট থেকে টাকা পাঠিয়েছেন *</label>
+        <input name="account_no" id="account_no" maxlength="60" inputmode="tel" autocomplete="off" placeholder="আপনার নিজের বিকাশ/রকেট/নগদ নম্বর বা ব্যাংক অ্যাকাউন্ট" value="{{form.get('account_no','')}}"></div>
+      <div><label for="paid_on">জমার তারিখ *</label>
+        <input type="date" name="paid_on" id="paid_on" required max="{{ now_date }}" value="{{form.get('paid_on') or now_date}}"></div>
+      <div data-nocash><label for="to_account">যে নম্বর/অ্যাকাউন্টে টাকা পাঠিয়েছেন *</label>
+        <input name="to_account" id="to_account" maxlength="80" inputmode="tel" autocomplete="off" placeholder="সমিতির বিকাশ/রকেট/নগদ নম্বর বা ব্যাংক অ্যাকাউন্ট নম্বর" value="{{form.get('to_account','')}}"></div>
+      <div data-nocash><label for="slip">জমার স্লিপ / পেমেন্ট কপি *</label>
+        <input type="file" name="slip" id="slip" accept="image/*,application/pdf">
+        <small class="pay-note">স্ক্রিনশট/ছবি (JPG, PNG, WebP) বা PDF। সর্বোচ্চ 8 MB।</small></div>
+    </div>
+    <label for="note">মন্তব্য (ঐচ্ছিক)</label>
+    <textarea name="note" id="note" rows="2" maxlength="500">{{form.get('note','')}}</textarea>
+    <p><button type="submit" class="pay-primary pay-big">📨 রিকোয়েস্ট পাঠান</button> <a class="button" href="/pay">বাতিল</a></p>
+  </form>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/pay.js?v=7.2.0"></script>{% endblock %}
