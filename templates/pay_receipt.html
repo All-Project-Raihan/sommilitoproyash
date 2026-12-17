@@ -1,0 +1,20 @@
+<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>রশিদ {{r.receipt_no}} — সম্মিলিত প্রয়াস</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/pay.css?v=7.3.0"></head>
+<body><main class="print-report pay-page">
+<div class="pay-rcpt">
+  <div class="report-header"><img src="/static/logo.svg" alt="সম্মিলিত প্রয়াস"><h1>জমার রশিদ (Money Receipt)</h1></div>
+  <div class="pay-grid pay-facts">
+    <div><small>রশিদ নং</small><b data-nofmt>{{r.receipt_no}}</b></div>
+    <div><small>অনুমোদনের তারিখ</small><b>{{ done.strftime('%d-%m-%Y %I:%M %p') if done else '—' }}</b></div>
+    <div><small>সদস্য</small><b>{{r.member.name}} (নং {{'%02d'|format(r.member.id|int)}})</b></div>
+    <div><small>জমার তারিখ</small><b>{{r.paid_on or '—'}}</b></div>
+    <div><small>পেমেন্টের মাধ্যম</small><b>{{r.method_label}}</b></div>
+    {% if r.trx_id %}<div><small>Transaction ID</small><b data-nofmt>{{r.trx_id}}</b></div>{% endif %}
+  </div>
+  <h3>বিবরণ</h3>
+  <ol class="pay-items">{% for l in r.labels %}<li>{{l}}</li>{% endfor %}</ol>
+  <p class="pay-rcpt-total">মোট জমা: <b>{{r.amount|money}} ৳</b></p>
+  <div class="pay-sign"><div><span></span>কোষাধ্যক্ষ{% if treasurer %}<br><small>{{treasurer.name}}</small>{% endif %}</div><div><span></span>অ্যাডমিন</div></div>
+  <p class="pay-note">এটি সিস্টেম-জেনারেটেড রশিদ। রিকোয়েস্ট #{{r.id}}</p>
+</div>
+<p class="no-print"><button class="print" onclick="window.print()">🖨 Print</button> <a class="button" href="/pay/{{r.id}}">← ফিরে যান</a></p>
+</main></body></html>

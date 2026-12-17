@@ -1,5 +1,6 @@
 /* সম্মিলিত প্রয়াস — payment request pages (v7.2) */
 .pay-page{max-width:900px;margin:0 auto}
+.pay-page [hidden]{display:none!important}
 .pay-page .panel{margin-bottom:16px}
 .pay-head h1,.pay-title h1{margin:0 0 8px}
 .pay-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
@@ -104,4 +105,11 @@ html[data-theme="dark"] .pay-badge{background:#334155;color:#e2e8f0}
   .pay-row{flex-direction:column;align-items:flex-start}.pay-row-side{align-items:flex-start;text-align:left;flex-direction:row;align-items:center;gap:10px}
   .pay-other-row{grid-template-columns:1fr}
 }
+/* receipt */
+.pay-rcpt{max-width:720px;margin:0 auto;border:2px solid #0f766e;border-radius:14px;padding:18px;background:#fff;color:#172033}
+.pay-rcpt-total{text-align:right;font-size:1.3rem;margin:12px 0}
+.pay-sign{display:flex;justify-content:space-between;gap:30px;margin-top:46px}
+.pay-sign div{flex:1;text-align:center;border-top:1px solid #64748b;padding-top:6px}
+.pay-sign span{display:block;height:0}
+.pay-filter select,.pay-filter input{width:100%}
 @media print{header,.no-print,.pay-action,.sp-pay-banner,.pay-form,.pay-actions{display:none!important}.pay-timeline{display:none}}

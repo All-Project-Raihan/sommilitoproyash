@@ -49,7 +49,7 @@ app.config.update(
 IDLE_TIMEOUT_SECONDS = int(os.environ.get("IDLE_TIMEOUT_SECONDS", "600"))  # 10 minutes
 IDLE_GRACE_SECONDS = 120   # server allows a little extra; the browser enforces the strict 10 minutes
 IDLE_WARNING_SECONDS = 60  # browser shows a "still there?" warning this long before logout
-ASSET_VERSION = "7.2.1"
+ASSET_VERSION = "7.3.0"
 
 # Tiny guard injected into every HTML page. If the browser restores a page from its
 # back/forward cache (e.g. after Logout -> Back), it forces a fresh request, so the
@@ -2771,11 +2771,32 @@ def print_admin_report_all():
 
 
 
+def send_notification_email(to_email, subject, body):
+    """One-off notification mail (payment workflow). Never raises."""
+    cfg = get_mail_config()
+    if not cfg or not to_email:
+        return False
+    mailer = None
+    try:
+        mailer = open_mailer(cfg)
+        mailer.send(to_email, subject, body)
+        return True
+    except Exception:
+        app.logger.exception("Notification email failed")
+        return False
+    finally:
+        if mailer:
+            try:
+                mailer.close()
+            except Exception:
+                pass
+
+
 payments.init(app, dict(
     supabase=supabase, members_all=members_all, member_by_id=member_by_id, years_all=years_all,
     annual_settings_all=annual_settings_all, default_annual_setting=default_annual_setting,
     records_for_years=records_for_years, get_site_content=get_site_content,
-    ensure_bucket=ensure_bucket, local_now=local_now,
+    ensure_bucket=ensure_bucket, local_now=local_now, send_mail=send_notification_email, mail_configured=get_mail_config,
 ))
 
 

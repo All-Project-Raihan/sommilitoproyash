@@ -1,3 +1,10 @@
+## Version 7.3.0
+- **FIX:** admin approval (and every other confirm-dialog form on the payment pages) did nothing — the confirmation popup kept re-opening and never submitted. Now approval saves and updates the monthly grid.
+- **Money receipt:** printable receipt page for every approved payment (/pay/<id>/receipt).
+- **Reports:** /pay/report (admin + treasurer) with date/method/member filters, totals by method/member/other-head and Excel-friendly CSV export.
+- **Notifications:** free phone/browser push (Web Push) + optional e-mail (members with an e-mail in their profile; admin via ADMIN_NOTIFY_EMAIL). Sent when: request submitted (treasurer), forwarded (admin), approved/cancelled (member), returned (treasurer).
+- **To enable push:** run `v7.3.0_supabase_migration.sql`; Admin → 💳 জমা → ⚙️ সেটিংস → "পুশ কী তৈরি করুন"; put VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT in Render env; redeploy (requirements.txt now includes pywebpush). Each person then taps "🔔 নোটিফিকেশন চালু করুন" on the 💳 জমা page. iPhone: only works after "Add to Home Screen".
+
 ## Version 7.2.1
 - Request form now has both: the sender's number/account (প্রেরক) and the receiving number/account (প্রাপক), both mandatory for non-cash. Run `v7.2.1_supabase_migration.sql` once (after v7.2.0's).
 

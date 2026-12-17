@@ -1,0 +1,36 @@
+{% extends "pay_base.html" %}
+{% block title %}জমার রিপোর্ট{% endblock %}
+{% block content %}
+<section class="panel">
+  <p><a href="/pay">← জমা ও রিকোয়েস্ট</a></p>
+  <h1>📊 জমার রিপোর্ট</h1>
+  <form method="get" class="pay-form pay-filter">
+    <div class="pay-grid">
+      <div><label>অবস্থা</label><select name="status"><option value="completed" {% if args.status=='completed' %}selected{% endif %}>সম্পন্ন</option><option value="cancelled" {% if args.status=='cancelled' %}selected{% endif %}>বাতিল</option></select></div>
+      <div><label>মাধ্যম</label><select name="method"><option value="">সব</option>{% for k,v in methods.items() %}<option value="{{k}}" {% if args.method==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select></div>
+      <div><label>শুরুর তারিখ</label><input type="date" name="from" value="{{args.frm}}"></div>
+      <div><label>শেষ তারিখ</label><input type="date" name="to" value="{{args.to}}"></div>
+      <div><label>সদস্য</label><select name="member"><option value="">সবাই</option>{% for m in members %}<option value="{{m.id}}" {% if args.member==m.id %}selected{% endif %}>{{'%02d'|format(m.id|int)}} — {{m.name}}</option>{% endfor %}</select></div>
+    </div>
+    <p><button class="pay-primary" type="submit">দেখুন</button> <a class="button" href="/pay/report.csv?{{qs}}">⬇️ Excel/CSV</a> <button type="button" class="button" onclick="window.print()">🖨 Print</button></p>
+  </form>
+</section>
+<section class="panel">
+  <h2>সারসংক্ষেপ</h2>
+  <div class="pay-grid pay-facts">
+    <div><small>মোট রিকোয়েস্ট</small><b>{{rows|length}}টি</b></div>
+    <div><small>মোট টাকা</small><b>{{total|money}} ৳</b></div>
+    <div><small>মাসিক চাঁদার মাস</small><b>{{months}}টি</b></div>
+    <div><small>ডাউন পেমেন্ট</small><b>{{dps}}টি</b></div>
+  </div>
+  {% if by_method %}<h3>মাধ্যম অনুযায়ী</h3><div class="table-wrap"><table><tbody>{% for k,v in by_method %}<tr><td>{{k}}</td><td>{{v|money}} ৳</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+  {% if by_other %}<h3>অন্যান্য খাত অনুযায়ী (হিসাবে তোলার জন্য)</h3><div class="table-wrap"><table><tbody>{% for k,v in by_other %}<tr><td>{{k}}</td><td>{{v|money}} ৳</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+  {% if by_member %}<h3>সদস্য অনুযায়ী</h3><div class="table-wrap"><table><tbody>{% for k,v in by_member %}<tr><td>{{'%02d'|format(k[0]|int)}}</td><td>{{k[1]}}</td><td>{{v|money}} ৳</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+</section>
+<section class="panel">
+  <h2>বিস্তারিত তালিকা</h2>
+  <div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>রশিদ</th><th>সদস্য</th><th>মাধ্যম</th><th>কিসের জন্য</th><th>টাকা</th></tr></thead><tbody>
+  {% for r in rows %}<tr><td>{{r.stamp_date}}</td><td data-nofmt><a href="/pay/{{r.id}}">{{r.receipt_no or '#'~r.id}}</a></td><td>{{r.member.name}}</td><td>{{r.method_label}}</td><td>{{r.labels|join(' · ')}}{% if r.cancel_reason %}<br><small>কারণ: {{r.cancel_reason}}</small>{% endif %}</td><td>{{r.amount|money}} ৳</td></tr>
+  {% else %}<tr><td colspan="6">কোনো তথ্য নেই।</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endblock %}

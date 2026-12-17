@@ -8,12 +8,18 @@ Flow:  সদস্য (অথবা কোষাধ্যক্ষ) রিক�
 This module is wired into app.py with ``payments.init(app, deps)`` so that app.py
 keeps all its existing behaviour.
 """
+import base64
+import csv
 import io
+import json
+import os
 import re
+import threading
 import time
 import uuid
 from datetime import datetime, timezone, timedelta
 from functools import wraps
+from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 
 from flask import (Blueprint, Response, abort, flash, redirect, render_template,
@@ -799,6 +805,7 @@ def new_request():
         if status == "forwarded":
             log_event(rid, "forwarded", detail={"auto": True, "note": "কোষাধ্যক্ষ নিজে এন্ট্রি করেছেন"})
         _bust_badges()
+        notify("forwarded" if status == "forwarded" else "submitted", {**row, "id": rid})
         flash("রিকোয়েস্ট পাঠানো হয়েছে। " + ("অ্যাডমিনের চূড়ান্ত অনুমোদনের অপেক্ষায়।" if status == "forwarded"
                                               else "কোষাধ্যক্ষ যাচাই করবেন।"), "ok")
         return redirect(url_for("pay.detail", req_id=rid))
@@ -903,6 +910,7 @@ def forward(req_id):
         "requested_items": r.get("items"), "confirmed_items": items,
         "requested_amount": float(r.get("amount") or 0), "received_amount": amount})
     _bust_badges()
+    notify("forwarded", {**r, "items": items, "amount": amount})
     flash("যাচাই সম্পন্ন — রিকোয়েস্ট অ্যাডমিনের কাছে ফরোয়ার্ড করা হয়েছে।", "ok")
     return redirect(url_for("pay.hub"))
 
@@ -944,6 +952,7 @@ def cancel(req_id):
         return redirect(url_for("pay.hub"))
     log_event(req_id, "cancelled", reason=reason)
     _bust_badges()
+    notify("cancelled", {**r, "cancel_reason": reason, "cancelled_by": who})
     flash("রিকোয়েস্ট বাতিল করা হয়েছে।", "ok")
     return redirect(url_for("pay.hub"))
 
@@ -966,6 +975,7 @@ def return_to_treasurer(req_id):
         if done:
             log_event(req_id, "returned", reason=reason)
             _bust_badges()
+            notify("returned", {**r, "return_reason": reason})
             flash("রিকোয়েস্ট কারণসহ কোষাধ্যক্ষের কাছে ফেরত পাঠানো হয়েছে।", "ok")
         else:
             flash("রিকোয়েস্টের অবস্থা ইতোমধ্যে বদলে গেছে।", "error")
@@ -1031,6 +1041,7 @@ def approve(req_id):
         return redirect(url_for("pay.detail", req_id=req_id))
     log_event(req_id, "completed", detail={"receipt_no": receipt, "items": r.get("items")})
     _bust_badges()
+    notify("completed", {**r, "receipt_no": receipt})
     flash(f"অনুমোদিত ✔ রশিদ নং {receipt} — মাসিক হিসাব আপডেট হয়েছে, এখন সবার জন্য দৃশ্যমান।", "ok")
     nxt = url_for("pay.hub")
     return redirect(nxt)
@@ -1084,7 +1095,8 @@ def admin_settings():
         return redirect(url_for("pay.admin_settings"))
     members = D.members_all()
     return render_template("pay_settings.html", members=members, st=settings(), schema_ok=schema_ok(),
-                           treasurer_id=treasurer_id())
+                           treasurer_id=treasurer_id(), push_on=push_enabled(),
+                           mail_on=bool(D.mail_configured()))
 
 
 @bp.route("/admin/pay-credentials", methods=["POST"])
@@ -1115,6 +1127,331 @@ def admin_generate_credentials():
         flash("কোনো সদস্যের জন্য নতুন পাসওয়ার্ড তৈরির প্রয়োজন নেই।", "error")
         return redirect(url_for("pay.admin_settings"))
     return render_template("pay_credentials.html", rows=rows, now=D.local_now())
+
+
+
+# ----------------------------------------------------------------------------------------
+# Notifications: phone/browser push (free, Web Push + VAPID) and optional e-mail
+# ----------------------------------------------------------------------------------------
+def vapid_keys():
+    pub = (os.environ.get("VAPID_PUBLIC_KEY") or "").strip()
+    priv = (os.environ.get("VAPID_PRIVATE_KEY") or "").strip()
+    return (pub, priv) if pub and priv else (None, None)
+
+
+def push_enabled():
+    return bool(vapid_keys()[0])
+
+
+def _b64u(b):
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def generate_vapid_keys():
+    """Create a fresh VAPID key pair (raw base64url, the format pywebpush accepts)."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives import serialization
+    key = ec.generate_private_key(ec.SECP256R1())
+    d = key.private_numbers().private_value.to_bytes(32, "big")
+    pub = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    return _b64u(pub), _b64u(d)
+
+
+def _event_text(event, r, member_name):
+    n = len(r.get("items") or [])
+    amt = "{:,.0f}".format(float(r.get("amount") or 0))
+    if event == "submitted":
+        return "নতুন জমার রিকোয়েস্ট", f"{member_name} — {amt} ৳ ({n}টি আইটেম) আপনার যাচাইয়ের অপেক্ষায়।"
+    if event == "forwarded":
+        return "অনুমোদনের অপেক্ষায়", f"{member_name} — {amt} ৳। কোষাধ্যক্ষ যাচাই করে ফরোয়ার্ড করেছেন।"
+    if event == "completed":
+        return "জমা অনুমোদিত ✔", f"{member_name} — {amt} ৳ হিসাবে যুক্ত হয়েছে। রশিদ নং {r.get('receipt_no') or ''}"
+    if event == "returned":
+        return "অ্যাডমিন ফেরত পাঠিয়েছেন", f"{member_name} — কারণ: {r.get('return_reason') or ''}"
+    return "রিকোয়েস্ট বাতিল", f"{member_name} — {amt} ৳। কারণ: {r.get('cancel_reason') or ''}"
+
+
+def _recipients(event, r, actor_member_id):
+    """[(member_id | None for admin)] — never the person who just acted."""
+    tid, out = treasurer_id(), []
+    if event == "submitted" and tid:
+        out.append(tid)
+    elif event == "forwarded":
+        out.append(None)
+    elif event == "completed":
+        out += [int(r["member_id"])]
+        if r.get("created_by") and int(r["created_by"]) != int(r["member_id"]):
+            out.append(int(r["created_by"]))
+    elif event == "returned" and tid:
+        out.append(tid)
+    elif event == "cancelled":
+        by = r.get("cancelled_by")
+        if by == "member":
+            if tid:
+                out.append(tid)
+        else:
+            out.append(int(r["member_id"]))
+            if by == "admin" and tid:
+                out.append(tid)
+    seen, final = set(), []
+    for m in out:
+        if m is not None and actor_member_id is not None and int(m) == int(actor_member_id):
+            continue
+        if m not in seen:
+            seen.add(m)
+            final.append(m)
+    return final
+
+
+def _send_push(member_id, title, body, url):
+    """member_id None = admin devices. Returns number of devices reached."""
+    pub, priv = vapid_keys()
+    if not pub:
+        return 0
+    try:
+        from pywebpush import webpush, WebPushException
+    except ImportError:
+        D.app.logger.warning("pywebpush not installed — push skipped")
+        return 0
+    q = D.supabase.table("push_subscriptions").select("*")
+    q = q.eq("role", "admin") if member_id is None else q.eq("member_id", int(member_id))
+    subs = q.execute().data or []
+    sent = 0
+    payload = json.dumps({"title": title, "body": body, "url": url}, ensure_ascii=False)
+    for sub in subs:
+        try:
+            webpush(subscription_info={"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}},
+                    data=payload, vapid_private_key=priv,
+                    vapid_claims={"sub": os.environ.get("VAPID_SUBJECT") or "mailto:admin@example.com"}, ttl=86400)
+            sent += 1
+        except WebPushException as e:
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            if code in (404, 410):      # device unsubscribed — clean up
+                try:
+                    D.supabase.table("push_subscriptions").delete().eq("endpoint", sub["endpoint"]).execute()
+                except Exception:
+                    pass
+            else:
+                D.app.logger.warning("push failed (%s): %s", code, e)
+        except Exception:
+            D.app.logger.exception("push failed")
+    return sent
+
+
+def _deliver(event, r, actor_member_id, members):
+    try:
+        m = members.get(int(r["member_id"])) or {}
+        title, body = _event_text(event, r, m.get("name") or f"সদস্য #{r['member_id']}")
+        url = f"/pay/{r['id']}"
+        admin_mail = (os.environ.get("ADMIN_NOTIFY_EMAIL") or "").strip()
+        for rid in _recipients(event, r, actor_member_id):
+            try:
+                _send_push(rid, title, body, url)
+            except Exception:
+                D.app.logger.exception("push delivery failed")
+            to = admin_mail if rid is None else ((members.get(int(rid)) or {}).get("personal_email") or "").strip()
+            if to:
+                try:
+                    D.send_mail(to, f"সম্মিলিত প্রয়াস — {title}", f"{title}\n\n{body}\n\nবিস্তারিত: /pay/{r['id']} (সাইটে লগইন করে দেখুন)")
+                except Exception:
+                    D.app.logger.exception("notification email failed")
+    except Exception:
+        D.app.logger.exception("notify failed")
+
+
+def notify(event, r):
+    """Fire-and-forget: a notification problem must never break the payment workflow."""
+    try:
+        members = _members_by_id()
+        actor_mid = actor()["member_id"]
+        args = (event, dict(r), actor_mid, members)
+        if os.environ.get("PAY_NOTIFY_SYNC") == "1":
+            _deliver(*args)
+        else:
+            threading.Thread(target=_deliver, args=args, daemon=True).start()
+    except Exception:
+        D.app.logger.exception("notify scheduling failed")
+
+
+@bp.route("/pay/push/key")
+@login_required
+def push_key():
+    pub, _ = vapid_keys()
+    return {"enabled": bool(pub), "key": pub, "role": actor()["role"]}
+
+
+@bp.route("/pay/push/subscribe", methods=["POST"])
+@login_required
+def push_subscribe():
+    a = actor()
+    if a["role"] == "viewer" or not request.is_json:
+        abort(403)
+    d = request.get_json(silent=True) or {}
+    keys = d.get("keys") or {}
+    ep, p256, au = d.get("endpoint"), keys.get("p256dh"), keys.get("auth")
+    if not (isinstance(ep, str) and ep.startswith("https://") and p256 and au):
+        abort(400)
+    D.supabase.table("push_subscriptions").delete().eq("endpoint", ep).execute()
+    D.supabase.table("push_subscriptions").insert({
+        "member_id": a["member_id"], "role": "admin" if a["role"] == "admin" else "member",
+        "endpoint": ep, "p256dh": p256, "auth": au, "user_agent": (request.headers.get("User-Agent") or "")[:200]}).execute()
+    return {"ok": True}
+
+
+@bp.route("/pay/push/unsubscribe", methods=["POST"])
+@login_required
+def push_unsubscribe():
+    if not request.is_json:
+        abort(403)
+    ep = (request.get_json(silent=True) or {}).get("endpoint")
+    if isinstance(ep, str):
+        D.supabase.table("push_subscriptions").delete().eq("endpoint", ep).execute()
+    return {"ok": True}
+
+
+@bp.route("/pay/push/test", methods=["POST"])
+@login_required
+def push_test():
+    a = actor()
+    if a["role"] == "viewer":
+        abort(403)
+    n = _send_push(None if a["role"] == "admin" else a["member_id"], "টেস্ট নোটিফিকেশন ✅",
+                   "ফোনে নোটিফিকেশন ঠিকমতো কাজ করছে।", "/pay")
+    return {"ok": True, "sent": n}
+
+
+@bp.route("/admin/pay-vapid", methods=["POST"])
+@admin_only
+def admin_vapid():
+    pub, priv = generate_vapid_keys()
+    return render_template("pay_vapid.html", pub=pub, priv=priv)
+
+
+# ----------------------------------------------------------------------------------------
+# Money receipt + reports
+# ----------------------------------------------------------------------------------------
+_TZ = ZoneInfo("Asia/Dhaka")
+
+
+def _local(ts):
+    if not ts:
+        return None
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).astimezone(_TZ)
+    except Exception:
+        return None
+
+
+@bp.route("/pay/<int:req_id>/receipt")
+@login_required
+def receipt(req_id):
+    a = actor()
+    r = get_request(req_id)
+    if not r or r["status"] != "completed":
+        abort(404)
+    if a["role"] == "viewer" or not _can_view(a, r):
+        abort(403)
+    members = _members_by_id()
+    r = _decorate([r], members)[0]
+    tr = members.get(int(r["treasurer_id"])) if r.get("treasurer_id") else None
+    return render_template("pay_receipt.html", r=r, treasurer=tr, done=_local(r.get("completed_at")),
+                           created=_local(r.get("created_at")))
+
+
+def _report_rows(args):
+    members = _members_by_id()
+    rows = (D.supabase.table("payment_requests").select("*").eq("status", args["status"])
+            .order("created_at", desc=True).limit(5000).execute().data or [])
+    out = []
+    for r in _decorate(rows, members):
+        stamp = _local(r.get("completed_at") if args["status"] == "completed" else (r.get("cancelled_at") or r.get("updated_at")))
+        d = stamp.date().isoformat() if stamp else ""
+        if args["frm"] and d < args["frm"]:
+            continue
+        if args["to"] and d > args["to"]:
+            continue
+        if args["method"] and r.get("method") != args["method"]:
+            continue
+        if args["member"] and int(r["member_id"]) != args["member"]:
+            continue
+        r["stamp_date"] = d
+        out.append(r)
+    return out
+
+
+def _report_args():
+    today = D.local_now().date()
+    st = request.args.get("status") if request.args.get("status") in ("completed", "cancelled") else "completed"
+    try:
+        mem = int(request.args.get("member") or 0)
+    except ValueError:
+        mem = 0
+    def _d(v, default):
+        v = (v if v is not None else default) or ""
+        return v if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else ""
+    return {"status": st, "frm": _d(request.args.get("from"), f"{today.year}-01-01"),
+            "to": _d(request.args.get("to"), today.isoformat()),
+            "method": request.args.get("method") if request.args.get("method") in METHODS else "",
+            "member": mem}
+
+
+@bp.route("/pay/report")
+@login_required
+def report():
+    a = actor()
+    if a["role"] not in ("admin", "treasurer"):
+        abort(403)
+    args = _report_args()
+    rows = _report_rows(args)
+    by_method, by_member, by_other, months, dps = {}, {}, {}, 0, 0
+    total = 0.0
+    for r in rows:
+        amt = float(r.get("amount") or 0)
+        total += amt
+        by_method[r["method_label"]] = by_method.get(r["method_label"], 0) + amt
+        k = (r["member"]["id"], r["member"]["name"])
+        by_member[k] = by_member.get(k, 0) + amt
+        for it in (r.get("items") or []):
+            if it.get("t") == "month":
+                months += 1
+            elif it.get("t") == "dp":
+                dps += 1
+            else:
+                lab = it.get("label") or "অন্যান্য"
+                by_other[lab] = by_other.get(lab, 0) + float(it.get("amt") or 0)
+    members = [m for m in D.members_all()]
+    qs = "&".join(f"{k}={v}" for k, v in (("status", args["status"]), ("from", args["frm"]), ("to", args["to"]),
+                                          ("method", args["method"]), ("member", args["member"] or "")))
+    return render_template("pay_report.html", rows=rows, args=args, total=total, by_method=sorted(by_method.items()),
+                           by_member=sorted(by_member.items(), key=lambda x: -x[1]), by_other=sorted(by_other.items()),
+                           months=months, dps=dps, methods=METHODS, members=members, qs=qs, actor=a, now=D.local_now())
+
+
+@bp.route("/pay/report.csv")
+@login_required
+def report_csv():
+    a = actor()
+    if a["role"] not in ("admin", "treasurer"):
+        abort(403)
+    args = _report_args()
+    rows = _report_rows(args)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["রশিদ নং", "তারিখ", "সদস্য নং", "নাম", "মাধ্যম", "TrxID", "প্রেরকের নম্বর", "প্রাপকের নম্বর",
+                "টাকা", "কিসের জন্য", "অবস্থা", "কোষাধ্যক্ষ", "বাতিলের কারণ"])
+    members = _members_by_id()
+    for r in rows:
+        tr = members.get(int(r["treasurer_id"])) if r.get("treasurer_id") else None
+        def safe(v):   # neutralise spreadsheet formulas
+            v = "" if v is None else str(v)
+            return ("'" + v) if v[:1] in ("=", "+", "-", "@") else v
+        w.writerow([safe(r.get("receipt_no")), r["stamp_date"], r["member"]["id"], safe(r["member"]["name"]),
+                    r["method_label"], safe(r.get("trx_id")), safe(r.get("account_no")), safe(r.get("to_account")),
+                    int(float(r.get("amount") or 0)), safe(" | ".join(r["labels"])), r["status_label"],
+                    safe(tr["name"] if tr else ""), safe(r.get("cancel_reason"))])
+    resp = Response("﻿" + buf.getvalue(), mimetype="text/csv")
+    resp.headers["Content-Disposition"] = f"attachment; filename=payments-{D.local_now().date().isoformat()}.csv"
+    return resp
 
 
 def init(app, deps):

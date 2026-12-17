@@ -526,15 +526,15 @@
     doc.addEventListener('submit', function (e) {
       var form = e.target;
       if (!form || form.tagName !== 'FORM' || !form.hasAttribute('data-sp-confirm')) return;
-      if (form.dataset.spOk === '1') { delete form.dataset.spOk; return; }
+      if (form.dataset.spPayOk === '1') { delete form.dataset.spPayOk; return; }
       if (!form.checkValidity()) return; // let the browser show its own messages first
       e.preventDefault(); e.stopImmediatePropagation();
       var submitter = e.submitter;
       dialog({ level: 'warn', title: 'নিশ্চিত করুন', html: '', okText: 'হ্যাঁ, চালিয়ে যান',
         onOk: function () {
-          form.dataset.spOk = '1';
+          form.dataset.spPayOk = '1';
           if (form.requestSubmit) { try { form.requestSubmit(submitter || undefined); return; } catch (err) { /* fall through */ } }
-          form.submit();
+          delete form.dataset.spPayOk; form.submit();
         } }).box.querySelector('.sp-dialog-body').textContent = form.getAttribute('data-sp-confirm');
     }, true);
   }

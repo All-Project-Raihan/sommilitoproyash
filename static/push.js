@@ -1,0 +1,51 @@
+/* সম্মিলিত প্রয়াস — enable/disable phone & browser notifications (Web Push, free) */
+(function () {
+  'use strict';
+  var box = document.getElementById('push-box'); if (!box) return;
+  var msg = box.querySelector('.push-msg'), on = box.querySelector('.push-on'), off = box.querySelector('.push-off'), test = box.querySelector('.push-test');
+  function say(t) { msg.textContent = t; }
+  function show(state) { on.hidden = state !== 'off'; off.hidden = state !== 'on'; test.hidden = state !== 'on'; }
+  function b64(s) { var p = '='.repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')), o = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) o[i] = r.charCodeAt(i); return o; }
+  function post(url, body) { return fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); }
+  show('none');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    say(ios ? 'iPhone/iPad-এ নোটিফিকেশন পেতে আগে সাইটটি "Add to Home Screen" করে অ্যাপ হিসেবে খুলুন (iOS 16.4+)।' : 'এই ব্রাউজারে পুশ নোটিফিকেশন সমর্থিত নয়।');
+    return;
+  }
+  var keyInfo = null, reg = null;
+  fetch('/pay/push/key', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (k) {
+    keyInfo = k;
+    if (!k.enabled) { say('সার্ভারে নোটিফিকেশন এখনো চালু করা হয়নি — অ্যাডমিন সেটিংস থেকে কী বসাতে হবে।'); return null; }
+    return navigator.serviceWorker.ready;
+  }).then(function (r) {
+    if (!r) return; reg = r;
+    return reg.pushManager.getSubscription().then(function (sub) {
+      if (Notification.permission === 'denied') { say('ব্রাউজারে এই সাইটের নোটিফিকেশন বন্ধ (Blocked)। ব্রাউজারের সাইট সেটিংস থেকে Allow করুন।'); return; }
+      say(sub ? '🔔 এই ডিভাইসে নোটিফিকেশন চালু আছে।' : 'নতুন রিকোয়েস্ট বা আপডেট হলে ফোনে জানতে নোটিফিকেশন চালু করুন।');
+      show(sub ? 'on' : 'off');
+    });
+  }).catch(function () { say('নোটিফিকেশন অবস্থা জানা যায়নি।'); });
+
+  on.addEventListener('click', function () {
+    if (!keyInfo || !reg) return;
+    Notification.requestPermission().then(function (p) {
+      if (p !== 'granted') { say('অনুমতি দেওয়া হয়নি।'); return; }
+      return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(keyInfo.key) }).then(function (sub) {
+        return post('/pay/push/subscribe', sub.toJSON()).then(function (r) {
+          if (!r.ok) throw new Error('save');
+          say('🔔 এই ডিভাইসে নোটিফিকেশন চালু হয়েছে।'); show('on');
+        });
+      });
+    }).catch(function () { say('চালু করা যায়নি। একটু পরে আবার চেষ্টা করুন।'); });
+  });
+  off.addEventListener('click', function () {
+    reg.pushManager.getSubscription().then(function (sub) {
+      if (!sub) return; var ep = sub.endpoint;
+      return sub.unsubscribe().then(function () { return post('/pay/push/unsubscribe', { endpoint: ep }); });
+    }).then(function () { say('নোটিফিকেশন বন্ধ করা হয়েছে।'); show('off'); });
+  });
+  test.addEventListener('click', function () {
+    post('/pay/push/test').then(function (r) { return r.json(); }).then(function (d) { say(d.sent ? '✅ টেস্ট নোটিফিকেশন পাঠানো হয়েছে।' : 'পাঠানো যায়নি — সার্ভারে কী/pywebpush ঠিক আছে কি দেখুন।'); });
+  });
+})();

@@ -7,7 +7,7 @@
 
   {% if r.status=='submitted' and r.return_reason %}<div class="flash error"><b>অ্যাডমিন ফেরত পাঠিয়েছেন:</b> {{r.return_reason}}</div>{% endif %}
   {% if r.status=='cancelled' %}<div class="flash error"><b>বাতিল করেছেন:</b> {{roles.get(r.cancelled_by, r.cancelled_by)}} — <b>কারণ:</b> {{r.cancel_reason}}</div>{% endif %}
-  {% if r.status=='completed' %}<div class="pay-receipt"><div><small>রশিদ নং</small><b data-nofmt>{{r.receipt_no}}</b></div><div><small>অনুমোদনের সময়</small><b>{{r.completed_at}}</b></div><button type="button" class="button" onclick="window.print()">🖨 রশিদ প্রিন্ট</button></div>{% endif %}
+  {% if r.status=='completed' %}<div class="pay-receipt"><div><small>রশিদ নং</small><b data-nofmt>{{r.receipt_no}}</b></div><div><small>অনুমোদনের সময়</small><b>{{r.completed_at}}</b></div>{% if actor.role!='viewer' %}<a class="button" href="/pay/{{r.id}}/receipt">🧾 রশিদ দেখুন / প্রিন্ট</a>{% endif %}</div>{% endif %}
 
   <div class="pay-grid pay-facts">
     <div><small>সদস্য</small><b>{{r.member.name}} (নং {{'%02d'|format(r.member.id|int)}})</b></div>
@@ -117,4 +117,4 @@
   </ol>
 </section>
 {% endblock %}
-{% block scripts %}<script src="/static/pay.js?v=7.2.0"></script>{% endblock %}
+{% block scripts %}<script src="/static/pay.js?v=7.3.0"></script>{% endblock %}

@@ -18,6 +18,14 @@
 </section>
 
 <section class="panel">
+  <h2>🔔 নোটিফিকেশন (পুশ ও ইমেইল)</h2>
+  <p>ফোন/ব্রাউজার পুশ: {% if push_on %}<span class="pay-badge st-completed">চালু (কী বসানো আছে)</span>{% else %}<span class="pay-badge st-cancelled">এখনো চালু হয়নি</span>{% endif %}
+     &nbsp; ইমেইল: {% if mail_on %}<span class="pay-badge st-completed">মেইল সেটআপ আছে</span>{% else %}<span class="pay-badge st-submitted">মেইল সেটআপ নেই</span>{% endif %}</p>
+  <p class="pay-note">পুশ সম্পূর্ণ বিনামূল্যে। একবার কী তৈরি করে Render-এ বসাতে হয়। ইমেইল শুধু তাদের কাছে যায় যাদের সদস্য তথ্যে ইমেইল দেওয়া আছে; আপনার (অ্যাডমিনের) জন্য Render-এ <b>ADMIN_NOTIFY_EMAIL</b> বসাতে পারেন।</p>
+  {% if not push_on %}<form method="post" action="/admin/pay-vapid" data-sp-confirm="নতুন পুশ কী তৈরি হবে এবং শুধু একবার দেখানো হবে। চালিয়ে যাবেন?"><button class="pay-primary" type="submit">🔑 পুশ কী তৈরি করুন</button></form>{% endif %}
+</section>
+
+<section class="panel">
   <h2>🔐 লগইন পদ্ধতি চালু/বন্ধ</h2>
   <form method="post" class="pay-form"><input type="hidden" name="action" value="logins">
     <label class="pay-check"><input type="checkbox" name="personal_login_enabled" value="1" {% if st.get('personal_login_enabled','1')!='0' %}checked{% endif %}> <b>ব্যক্তিগত লগইন</b> (সদস্য নম্বর + নিজের পাসওয়ার্ড) — রিকোয়েস্ট পাঠানো যায়</label>

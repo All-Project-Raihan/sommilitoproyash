@@ -1,0 +1,17 @@
+{% extends "pay_base.html" %}
+{% block title %}পুশ নোটিফিকেশন কী{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>🔔 পুশ নোটিফিকেশন কী তৈরি হয়েছে</h1>
+  <div class="flash error"><b>এই পেজ শুধু এখনই দেখা যাচ্ছে।</b> নিচের দুটো মান Render-এ Environment Variable হিসেবে বসান। প্রাইভেট কী কাউকে দেখাবেন না।</div>
+  <ol class="pay-items">
+    <li>Render → আপনার সার্ভিস → <b>Environment</b> → Add Environment Variable</li>
+    <li><b>VAPID_PUBLIC_KEY</b> = <code data-nofmt style="word-break:break-all">{{pub}}</code></li>
+    <li><b>VAPID_PRIVATE_KEY</b> = <code data-nofmt style="word-break:break-all">{{priv}}</code></li>
+    <li><b>VAPID_SUBJECT</b> = <code>mailto:আপনার-ইমেইল@example.com</code> (আপনার একটি ইমেইল)</li>
+    <li>Save করলে সার্ভিস নিজে রিস্টার্ট হবে। এরপর সবাই <b>💳 জমা</b> পেজ থেকে "🔔 নোটিফিকেশন চালু করুন" চাপবেন।</li>
+  </ol>
+  <p class="pay-note">নতুন কী তৈরি করলে আগের সব ডিভাইসের সাবস্ক্রিপশন অকেজো হবে — সবাইকে আবার চালু করতে হবে। তাই একবার বসিয়ে আর বদলাবেন না।</p>
+  <p><a class="button" href="/admin/pay-settings">← ফিরে যান</a></p>
+</section>
+{% endblock %}

@@ -56,3 +56,23 @@ self.addEventListener('fetch', function (event) {
   }
   // Everything else (API calls, downloads, PDFs, reports) goes straight to the network.
 });
+
+// ---- Push notifications (v7.3) ----
+self.addEventListener('push', function (event) {
+  var d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { d = { title: 'সম্মিলিত প্রয়াস', body: event.data ? event.data.text() : '' }; }
+  event.waitUntil(self.registration.showNotification(d.title || 'সম্মিলিত প্রয়াস', {
+    body: d.body || '', icon: '/static/icons/icon-192.png', badge: '/static/icons/icon-192.png',
+    data: { url: d.url || '/pay' }, tag: d.url || 'sp'
+  }));
+});
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  var url = (event.notification.data && event.notification.data.url) || '/pay';
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    for (var i = 0; i < list.length; i++) {
+      if ('focus' in list[i]) { list[i].navigate(url); return list[i].focus(); }
+    }
+    return self.clients.openWindow(url);
+  }));
+});

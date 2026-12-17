@@ -6,3 +6,4 @@ python-dotenv
 Pillow==11.3.0
 APScheduler==3.10.4
 tzdata
+pywebpush==2.0.3
