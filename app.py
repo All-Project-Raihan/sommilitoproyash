@@ -49,7 +49,7 @@ app.config.update(
 IDLE_TIMEOUT_SECONDS = int(os.environ.get("IDLE_TIMEOUT_SECONDS", "600"))  # 10 minutes
 IDLE_GRACE_SECONDS = 120   # server allows a little extra; the browser enforces the strict 10 minutes
 IDLE_WARNING_SECONDS = 60  # browser shows a "still there?" warning this long before logout
-ASSET_VERSION = "7.3.0"
+ASSET_VERSION = "7.4.0"
 
 # Tiny guard injected into every HTML page. If the browser restores a page from its
 # back/forward cache (e.g. after Logout -> Back), it forces a fresh request, so the
@@ -1158,6 +1158,10 @@ def check_and_send_scheduled_reminders():
         still catches up later in the same month),
       - the automatic run has not already succeeded this month."""
     try:
+        try:
+            payments.push_reminder_tick()      # monthly "dues" push to phones (own on/off + day setting)
+        except Exception:
+            app.logger.exception("push reminder hook failed")
         settings = get_reminder_settings()
         if not settings["enabled"]:
             return {"status": "disabled"}
@@ -2796,7 +2800,7 @@ payments.init(app, dict(
     supabase=supabase, members_all=members_all, member_by_id=member_by_id, years_all=years_all,
     annual_settings_all=annual_settings_all, default_annual_setting=default_annual_setting,
     records_for_years=records_for_years, get_site_content=get_site_content,
-    ensure_bucket=ensure_bucket, local_now=local_now, send_mail=send_notification_email, mail_configured=get_mail_config,
+    ensure_bucket=ensure_bucket, local_now=local_now, send_mail=send_notification_email, mail_configured=get_mail_config, reminder_hour=REMINDER_SEND_HOUR,
 ))
 
 

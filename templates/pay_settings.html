@@ -22,7 +22,25 @@
   <p>ফোন/ব্রাউজার পুশ: {% if push_on %}<span class="pay-badge st-completed">চালু (কী বসানো আছে)</span>{% else %}<span class="pay-badge st-cancelled">এখনো চালু হয়নি</span>{% endif %}
      &nbsp; ইমেইল: {% if mail_on %}<span class="pay-badge st-completed">মেইল সেটআপ আছে</span>{% else %}<span class="pay-badge st-submitted">মেইল সেটআপ নেই</span>{% endif %}</p>
   <p class="pay-note">পুশ সম্পূর্ণ বিনামূল্যে। একবার কী তৈরি করে Render-এ বসাতে হয়। ইমেইল শুধু তাদের কাছে যায় যাদের সদস্য তথ্যে ইমেইল দেওয়া আছে; আপনার (অ্যাডমিনের) জন্য Render-এ <b>ADMIN_NOTIFY_EMAIL</b> বসাতে পারেন।</p>
+  <ul class="pay-check-list">{% for ok,txt in push_check %}<li class="{{ 'ok' if ok else 'bad' }}">{{ '✔' if ok else '✖' }} {{txt}}</li>{% endfor %}</ul>
   {% if not push_on %}<form method="post" action="/admin/pay-vapid" data-sp-confirm="নতুন পুশ কী তৈরি হবে এবং শুধু একবার দেখানো হবে। চালিয়ে যাবেন?"><button class="pay-primary" type="submit">🔑 পুশ কী তৈরি করুন</button></form>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>⏰ মাসিক বকেয়া রিমাইন্ডার (ফোনে পুশ)</h2>
+  <form method="post" action="/admin/pay-reminder" class="pay-form"><input type="hidden" name="action" value="save">
+    <label class="pay-check"><input type="checkbox" name="push_reminder_enabled" value="1" {% if rem.enabled %}checked{% endif %}> প্রতি মাসে বকেয়াদারদের ফোনে রিমাইন্ডার পাঠান</label>
+    <label for="prd">মাসের কত তারিখ থেকে (১–২৮)</label><input type="number" id="prd" name="push_reminder_day" min="1" max="28" value="{{rem.day}}" style="max-width:120px">
+    <p class="pay-note">বিদ্যমান ইমেইল রিমাইন্ডারের সময়সূচির সাথেই চলে (প্রতি ঘণ্টায় যাচাই, মাসে একবারই যায়)। শুধু তাদেরই যায় যাদের ডিভাইসে নোটিফিকেশন চালু আছে এবং যাদের বকেয়া আছে।</p>
+    <button class="pay-primary" type="submit">সংরক্ষণ</button></form>
+  <form method="post" action="/admin/pay-reminder" data-sp-confirm="এখনই বকেয়া থাকা সদস্যদের ফোনে রিমাইন্ডার যাবে। চালিয়ে যাবেন?"><input type="hidden" name="action" value="now"><p><button type="submit">📣 এখনই পাঠান</button></p></form>
+</section>
+
+<section class="panel">
+  <h2>🧰 অন্যান্য টুল</h2>
+  <p class="pay-actions"><a class="button" href="/pay/monthly">🗓️ কোষাধ্যক্ষের মাসিক হিসাব</a><a class="button" href="/admin/pay-audit">🕵️ অডিট লগ</a></p>
+  <form method="post" action="/admin/pay-backup" data-sp-confirm="সব সদস্য ও জমার তথ্যের ব্যাকআপ (ZIP) নামবে। ফাইলটি নিরাপদ জায়গায় রাখবেন। চালিয়ে যাবেন?"><button class="pay-primary" type="submit">💾 ডেটা ব্যাকআপ নামান (Excel-এ খোলা যায়)</button></form>
+  <p class="pay-note">ZIP-এ সদস্য, বছরভিত্তিক জমা, জমার রিকোয়েস্ট, অডিট লগ, DPS/FDR ইত্যাদির CSV থাকে। পাসওয়ার্ডের হ্যাশ থাকে না। মাসে অন্তত একবার নামিয়ে রাখুন।</p>
 </section>
 
 <section class="panel">

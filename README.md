@@ -1,3 +1,16 @@
+## Version 7.4.0
+- **⚡ Dues quick-pay:** 💳 জমা page shows "আপনার বকেয়া" (unpaid months up to the current month + required down payments) with one button that opens the request form pre-ticked. Also a button on the member's own page. Treasurer can use `?member_id=X&dues=1` for on-behalf entry.
+- **⏰ Monthly push reminder** to members with dues (only those with a device registered). Admin → জমা → সেটিংস: on/off, day of month, "এখনই পাঠান". Sends once per month (idempotent), runs from the existing hourly scheduler.
+- **🗓️ Treasurer's monthly statement** `/pay/monthly`: cash vs online, by method, by day, cancelled, pending, signature lines, print/CSV.
+- **🕵️ Audit log** `/admin/pay-audit` (admin only): filter by action / role / request.
+- **💾 One-click backup** (admin settings): ZIP of CSV files (opens in Excel). Password/PIN hashes are never included.
+- Reports now paginate (no 5000-row cap). No new SQL migration. Normal pages: 0 extra DB queries; only /pay hub does the dues calculation.
+
+## Version 7.3.1
+- **Push test now tells the real reason** when a notification can't be sent (missing key, wrong key pair, pywebpush missing, push-server rejection, no device saved). Admin settings page shows a push checklist. VAPID_SUBJECT without `mailto:` is fixed automatically. Opening the 💳 জমা page re-saves this device on the server.
+- **Logged-in user chip** at the top-right: photo (or initial), name, member no., role (সদস্য / কোষাধ্যক্ষ / অ্যাডমিন / যৌথ লগইন). Click → own profile.
+- Speed: the new header features add **0** extra database queries per page when caches are warm (badge 15 s, user 60 s, settings 10 s). Notifications are sent in the background.
+
 ## Version 7.3.0
 - **FIX:** admin approval (and every other confirm-dialog form on the payment pages) did nothing — the confirmation popup kept re-opening and never submitted. Now approval saves and updates the monthly grid.
 - **Money receipt:** printable receipt page for every approved payment (/pay/<id>/receipt).

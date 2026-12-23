@@ -1,0 +1,27 @@
+{% extends "pay_base.html" %}
+{% block title %}মাসিক হিসাব{% endblock %}
+{% block content %}
+<section class="panel">
+<p class="no-print"><a href="/pay">← জমা ও রিকোয়েস্ট</a> · <a href="/pay/report">📊 বিস্তারিত রিপোর্ট</a></p>
+<div class="report-header"><h1>🗓️ মাসিক জমার হিসাব — {{month_label}}</h1></div>
+<p class="no-print pay-monthnav"><a class="button" href="/pay/monthly?month={{prev}}">← আগের মাস</a> <b>{{month_label}}</b> <a class="button" href="/pay/monthly?month={{next}}">পরের মাস →</a>
+ <button class="button" type="button" onclick="window.print()">🖨 Print</button> <a class="button" href="/pay/report.csv?status=completed&from={{cur}}-01&to={{cur}}-31">⬇️ CSV</a></p>
+<div class="pay-grid pay-facts">
+  <div><small>মোট জমা (অনুমোদিত)</small><b>{{total|money}} ৳</b></div>
+  <div><small>হাতে নগদ (ক্যাশ)</small><b>{{cash|money}} ৳</b></div>
+  <div><small>অনলাইন/ব্যাংক</small><b>{{online|money}} ৳</b></div>
+  <div><small>অনুমোদিত রিকোয়েস্ট</small><b>{{rows|length}}টি</b></div>
+  <div><small>বাতিল</small><b>{{cancelled}}টি</b></div>
+  <div><small>এখনো অপেক্ষমাণ (এই মুহূর্তে)</small><b>{{pending_n}}টি · {{pending_amt|money}} ৳</b></div>
+</div>
+{% if by_method %}<h3>মাধ্যম অনুযায়ী</h3><div class="table-wrap"><table><tbody>{% for k,v in by_method %}<tr><td>{{k}}</td><td>{{v|money}} ৳</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if by_day %}<h3>দিন অনুযায়ী</h3><div class="table-wrap"><table><tbody>{% for k,v in by_day %}<tr><td>{{k}}</td><td>{{v|money}} ৳</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<h3>বিস্তারিত</h3>
+<div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>রশিদ</th><th>সদস্য</th><th>মাধ্যম</th><th>টাকা</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{r.stamp_date}}</td><td data-nofmt>{{r.receipt_no}}</td><td>{{r.member.name}}</td><td>{{r.method_label}}</td><td>{{r.amount|money}} ৳</td></tr>
+{% else %}<tr><td colspan="5">এই মাসে কোনো অনুমোদিত জমা নেই।</td></tr>{% endfor %}
+<tr><th colspan="4" style="text-align:right">মোট</th><th>{{total|money}} ৳</th></tr></tbody></table></div>
+<div class="pay-sign"><div><span></span>কোষাধ্যক্ষ{% if treasurer %}<br><small>{{treasurer.name}}</small>{% endif %}</div><div><span></span>অ্যাডমিন</div></div>
+<p class="pay-note">তৈরির সময়: {{now.strftime('%d-%m-%Y %I:%M %p')}}</p>
+</section>
+{% endblock %}

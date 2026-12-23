@@ -24,6 +24,10 @@
       if (Notification.permission === 'denied') { say('ব্রাউজারে এই সাইটের নোটিফিকেশন বন্ধ (Blocked)। ব্রাউজারের সাইট সেটিংস থেকে Allow করুন।'); return; }
       say(sub ? '🔔 এই ডিভাইসে নোটিফিকেশন চালু আছে।' : 'নতুন রিকোয়েস্ট বা আপডেট হলে ফোনে জানতে নোটিফিকেশন চালু করুন।');
       show(sub ? 'on' : 'off');
+      if (sub) { // make sure the server really has this device (idempotent)
+        post('/pay/push/subscribe', sub.toJSON()).then(function (r) { return r.json().catch(function () { return {}; }); })
+          .then(function (d) { if (d && d.ok === false) say('⚠️ ' + (d.error || 'সার্ভারে ডিভাইস সংরক্ষণ হয়নি।')); });
+      }
     });
   }).catch(function () { say('নোটিফিকেশন অবস্থা জানা যায়নি।'); });
 
@@ -33,8 +37,10 @@
       if (p !== 'granted') { say('অনুমতি দেওয়া হয়নি।'); return; }
       return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(keyInfo.key) }).then(function (sub) {
         return post('/pay/push/subscribe', sub.toJSON()).then(function (r) {
-          if (!r.ok) throw new Error('save');
-          say('🔔 এই ডিভাইসে নোটিফিকেশন চালু হয়েছে।'); show('on');
+          return r.json().catch(function () { return {}; }).then(function (d) {
+            if (!r.ok || d.ok === false) { say('⚠️ ' + (d.error || 'চালু করা যায়নি।')); return; }
+            say('🔔 এই ডিভাইসে নোটিফিকেশন চালু হয়েছে।'); show('on');
+          });
         });
       });
     }).catch(function () { say('চালু করা যায়নি। একটু পরে আবার চেষ্টা করুন।'); });
@@ -46,6 +52,11 @@
     }).then(function () { say('নোটিফিকেশন বন্ধ করা হয়েছে।'); show('off'); });
   });
   test.addEventListener('click', function () {
-    post('/pay/push/test').then(function (r) { return r.json(); }).then(function (d) { say(d.sent ? '✅ টেস্ট নোটিফিকেশন পাঠানো হয়েছে।' : 'পাঠানো যায়নি — সার্ভারে কী/pywebpush ঠিক আছে কি দেখুন।'); });
+    post('/pay/push/test').then(function (r) { return r.json(); }).then(function (d) {
+      if (d.sent) { say('✅ টেস্ট নোটিফিকেশন পাঠানো হয়েছে (' + d.sent + 'টি ডিভাইসে)।'); return; }
+      var why = (d.errors && d.errors.length) ? d.errors[0]
+        : (d.devices === 0 ? 'সার্ভারে এই অ্যাকাউন্টের কোনো ডিভাইস সংরক্ষিত নেই — "বন্ধ করুন" চেপে আবার "চালু করুন" চাপুন।' : 'অজানা কারণে পাঠানো যায়নি।');
+      say('❌ পাঠানো যায়নি: ' + why);
+    });
   });
 })();

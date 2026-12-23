@@ -113,3 +113,16 @@ html[data-theme="dark"] .pay-badge{background:#334155;color:#e2e8f0}
 .pay-sign span{display:block;height:0}
 .pay-filter select,.pay-filter input{width:100%}
 @media print{header,.no-print,.pay-action,.sp-pay-banner,.pay-form,.pay-actions{display:none!important}.pay-timeline{display:none}}
+
+.pay-check-list{list-style:none;padding:0;margin:10px 0}.pay-check-list li{padding:4px 0}.pay-check-list .ok{color:#166534}.pay-check-list .bad{color:#b91c1c;font-weight:700}
+html[data-theme="dark"] .pay-check-list .ok{color:#86efac}html[data-theme="dark"] .pay-check-list .bad{color:#fca5a5}
+
+.pay-dues{border-left:6px solid #f59e0b}.pay-dues.ok{border-left-color:#16a34a}
+.pay-monthnav{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pay-audit-row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #e2e8f0}
+.pay-audit-row small{display:block;color:#64748b}.pay-audit-row p{margin:4px 0 0}
+.pay-audit-who{display:flex;flex-direction:column;align-items:flex-end;text-align:right;gap:2px;flex-shrink:0}
+@media (max-width:640px){.pay-audit-row{flex-direction:column}.pay-audit-who{align-items:flex-start;text-align:left}}
+.pay-facts>div{padding:8px 0;border-bottom:1px solid #e2e8f0}.pay-facts small{display:block;color:#64748b}.pay-facts b{font-size:1.2rem}
+.pay-sign{display:flex;gap:40px;margin-top:48px}.pay-sign>div{flex:1;text-align:center}.pay-sign span{display:block;border-top:1px solid #333;margin-bottom:6px}
+@media print{.pay-sign{margin-top:70px}}

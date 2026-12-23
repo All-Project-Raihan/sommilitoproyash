@@ -180,3 +180,14 @@ html[data-theme="dark"] .sp-nav-install{background:#166534;color:#fff;border:1px
 .sp-steps{text-align:left;line-height:1.8;margin:10px 0 4px;padding-left:22px}
 @media (max-width:520px){.sp-nav-install .sp-install-txt{display:none}}
 @media print{.sp-nav-install{display:none!important}}
+
+/* ---------- Logged-in user chip (top-right) ---------- */
+.sp-user{display:inline-flex;align-items:center;gap:8px;padding:4px 12px 4px 4px;border-radius:99px;background:rgba(255,255,255,.92);color:#0f172a;text-decoration:none;max-width:240px;box-shadow:0 2px 8px rgba(15,23,42,.18);margin-left:auto;order:99}
+.sp-user-av{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#2563eb,#0f766e);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;overflow:hidden;flex-shrink:0}
+.sp-user-av img{width:100%;height:100%;object-fit:cover}
+.sp-user-tx{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.sp-user-tx b{font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-user-tx small{font-size:.72rem;color:#475569;white-space:nowrap}
+html[data-theme="dark"] .sp-user{background:#1e293b;color:#e2e8f0}html[data-theme="dark"] .sp-user-tx small{color:#94a3b8}
+@media (max-width:520px){.sp-user{max-width:100%}.sp-user-tx small{display:none}}
+@media print{.sp-user{display:none!important}}

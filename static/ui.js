@@ -522,6 +522,29 @@
       main.insertBefore(b, main.firstChild);
     }
   }
+  function setupUserChip() {
+    var info = meta('sp-user'); if (!info || IS_REPORT) return;
+    var nav = doc.querySelector('header nav'); if (!nav || nav.querySelector('.sp-user')) return;
+    var p = info.split('|'), kind = p[0], id = p[1], name = p[2] || '', photo = p[3] || '', badge = p[4] || '';
+    var el = doc.createElement(kind === 'viewer' ? 'span' : 'a');
+    el.className = 'sp-user sp-user-' + kind;
+    if (kind === 'admin') el.href = '/admin'; else if (kind !== 'viewer') el.href = '/member/' + id;
+    el.title = name + (id && id !== '0' ? ' — সদস্য নং ' + (('0' + id).slice(-2)) : '') + ' — ' + badge;
+    var av = doc.createElement('span'); av.className = 'sp-user-av';
+    var initial = kind === 'admin' ? '🛡️' : kind === 'viewer' ? '👥' : (name.trim().charAt(0) || '?');
+    if (photo) {
+      var img = doc.createElement('img'); img.alt = ''; img.src = photo; img.referrerPolicy = 'no-referrer';
+      img.onerror = function () { img.remove(); av.textContent = initial; };
+      av.appendChild(img);
+    } else { av.textContent = initial; }
+    var tx = doc.createElement('span'); tx.className = 'sp-user-tx';
+    var n = doc.createElement('b'); n.textContent = name;
+    var s = doc.createElement('small');
+    s.textContent = (kind === 'admin' || kind === 'viewer') ? badge : ('সদস্য নং ' + ('0' + id).slice(-2) + (kind === 'treasurer' ? ' · কোষাধ্যক্ষ' : ''));
+    tx.appendChild(n); tx.appendChild(s);
+    el.appendChild(av); el.appendChild(tx);
+    nav.appendChild(el);
+  }
   function setupDataConfirm() {
     doc.addEventListener('submit', function (e) {
       var form = e.target;
@@ -551,6 +574,7 @@
     setupAdminConfirm();
     setupDataConfirm();
     setupPayNav();
+    setupUserChip();
     // animate progress bars when they appear
     requestAnimationFrame(function () { doc.body.classList.add('sp-ready'); });
   }

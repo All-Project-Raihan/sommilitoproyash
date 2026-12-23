@@ -20,6 +20,8 @@
   <form method="post" enctype="multipart/form-data" class="pay-form" id="pay-form" action="/pay/new?member_id={{target.id}}">
     <input type="hidden" name="member_id" value="{{target.id}}">
     <h2>১. কিসের জন্য জমা দিয়েছেন?</h2>
+    {% if dues_note is defined %}<div class="pay-info">{% if dues_note %}⚡ বকেয়া {{dues_note}}টি আইটেম আগে থেকে টিক দেওয়া হয়েছে — যেগুলোর টাকা দেননি সেগুলোর টিক তুলে দিন।{% else %}✅ চলতি মাস পর্যন্ত কোনো বকেয়া নেই।{% endif %}</div>
+    {% else %}<p><a class="button" href="/pay/new?member_id={{target.id}}&dues=1">⚡ বকেয়া মাসগুলো টিক দিন</a></p>{% endif %}
     <p class="pay-note">যে মাসগুলোর চাঁদা দিয়েছেন সেগুলোতে টিক দিন। একাধিক মাস বা একাধিক বছরও নেওয়া যাবে। ✔ চিহ্নিত মাস আগেই জমা হয়েছে, ⏳ চিহ্নিত মাসের রিকোয়েস্ট ইতোমধ্যে চলছে।</p>
     {% include "_pay_picker.html" %}
 
@@ -51,4 +53,4 @@
   </form>
 </section>
 {% endblock %}
-{% block scripts %}<script src="/static/pay.js?v=7.3.0"></script>{% endblock %}
+{% block scripts %}<script src="/static/pay.js?v=7.4.0"></script>{% endblock %}

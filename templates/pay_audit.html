@@ -1,0 +1,22 @@
+{% extends "pay_base.html" %}
+{% block title %}অডিট লগ{% endblock %}
+{% block content %}
+<section class="panel">
+  <p><a href="/pay">← জমা ও রিকোয়েস্ট</a></p>
+  <h1>🕵️ অডিট লগ</h1>
+  <p class="pay-note">কে, কখন, কোন রিকোয়েস্টে কী করেছেন — সব এখানে জমা থাকে (সর্বশেষ ৩০০টি)। এগুলো মোছা বা বদলানো যায় না।</p>
+  <form method="get" class="pay-form pay-filter"><div class="pay-grid">
+    <div><label>কাজ</label><select name="action"><option value="">সব</option>{% for k,v in actions.items() %}<option value="{{k}}" {% if f.action==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select></div>
+    <div><label>কে করেছেন</label><select name="role"><option value="">সবাই</option>{% for k,v in roles.items() %}<option value="{{k}}" {% if f.role==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select></div>
+    <div><label>রিকোয়েস্ট নং</label><input name="req" inputmode="numeric" value="{{f.req}}" placeholder="যেমন: 12"></div>
+  </div><p><button class="pay-primary" type="submit">দেখুন</button> <a class="button" href="/admin/pay-audit">রিসেট</a></p></form>
+</section>
+<section class="panel">
+  {% for e in events %}
+  <div class="pay-audit-row"><div><b>{{actions.get(e.action, e.action)}}</b>
+    <small>রিকোয়েস্ট <a href="/pay/{{e.request_id}}">#{{e.request_id}}</a>{% if e.member %} · {{e.member.name}}{% endif %}{% if e.req.amount %} · {{e.req.amount|money}} ৳{% endif %}</small>
+    {% if e.reason %}<p>কারণ/মন্তব্য: {{e.reason}}</p>{% endif %}</div>
+    <div class="pay-audit-who"><span class="pay-badge">{{roles.get(e.actor_role, e.actor_role)}}</span>{% if e.actor %}<small>{{e.actor.name}}</small>{% endif %}<small>{{e.created_at}}</small></div></div>
+  {% else %}<p class="pay-empty">কোনো রেকর্ড নেই।</p>{% endfor %}
+</section>
+{% endblock %}

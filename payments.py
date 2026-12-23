@@ -9,7 +9,9 @@ This module is wired into app.py with ``payments.init(app, deps)`` so that app.p
 keeps all its existing behaviour.
 """
 import base64
+import calendar
 import csv
+import zipfile
 import io
 import json
 import os
@@ -394,10 +396,11 @@ def active_requests(exclude_id=None):
     return [r for r in rows if exclude_id is None or int(r["id"]) != int(exclude_id)]
 
 
-def lock_map(member_id, years, exclude_id=None):
+def lock_map(member_id, years, exclude_id=None, recs=None):
     """{('m',year,idx) | ('d',year,slot): 'paid' | 'pending'} for one member."""
     locks = {}
-    recs = D.records_for_years(years) if years else {}
+    if recs is None:
+        recs = D.records_for_years(years) if years else {}
     for y in years:
         r = recs.get((int(y), int(member_id)))
         if not r:
@@ -585,7 +588,7 @@ def head_meta():
             return ""
         key = (a["role"], a["member_id"])
         hit = _badge_cache.get(key)
-        if hit and time.time() - hit[0] < 8:
+        if hit and time.time() - hit[0] < 15:
             return hit[1]
         kind, count = a["role"], 0
         if a["role"] == "admin":
@@ -596,15 +599,75 @@ def head_meta():
             count += len(D.supabase.table("payment_requests").select("id")
                          .eq("member_id", a["member_id"]).eq("member_seen", False).execute().data or [])
         html = f'<meta name="sp-pay" content="{kind}|{count}">' if schema_ok() or kind == "viewer" else ""
+        html += _user_meta(a)
         _badge_cache[key] = (time.time(), html)
         return html
     except Exception:
         return ""
 
 
+_user_cache = {}
+
+
+def _user_meta(a):
+    """<meta name="sp-user"> — shows who is logged in (top-right chip, drawn by ui.js)."""
+    from markupsafe import escape
+    clean = lambda v: str(v or "").replace("|", " ").replace("\n", " ").strip()
+    if a["role"] == "admin":
+        val = "admin|0|অ্যাডমিন||প্রধান অ্যাডমিন"
+    elif a["role"] == "viewer":
+        val = "viewer|0|যৌথ লগইন||শুধু দেখার জন্য"
+    else:
+        hit = _user_cache.get(a["member_id"])
+        if not hit or time.time() - hit[0] > 60:
+            m = D.member_by_id(a["member_id"]) or {}
+            hit = (time.time(), clean(m.get("name")) or f"সদস্য {a['member_id']}", clean(m.get("photo")))
+            _user_cache[a["member_id"]] = hit
+        badge = "কোষাধ্যক্ষ" if a["role"] == "treasurer" else "সদস্য"
+        val = f"{a['role']}|{a['member_id']}|{hit[1]}|{hit[2]}|{badge}"
+    return f'<meta name="sp-user" content="{escape(val)}">'
+
+
 def _bust_badges():
     _badge_cache.clear()
 
+
+
+# ----------------------------------------------------------------------------------------
+# Dues (বকেয়া): what a member owes up to today -> one-click request
+# ----------------------------------------------------------------------------------------
+def dues_for(member, years, recs, smap, locks=None, today=None):
+    """Keys ('m',year,idx) / ('d',year,slot) that are due now and not paid or pending."""
+    today = today or D.local_now().date()
+    mid, keys = int(member["id"]), []
+    for y in sorted(int(x) for x in years):
+        if y > today.year:
+            continue
+        s = smap.get(y) or D.default_annual_setting(y)
+        mand = list(s.get("mandatory_months") or [True] * 12)
+        mand = [(bool(x) if i < len(mand) else True) for i, x in enumerate((mand + [True] * 12)[:12])]
+        r = recs.get((y, mid)) or {}
+        pays = (list(r.get("payments") or []) + [False] * 12)[:12]
+        last = today.month - 1 if y == today.year else 11
+        for i in range(last + 1):
+            if mand[i] and not pays[i]:
+                keys.append(("m", y, i))
+        for slot in (1, 2):
+            if s.get(f"down_payment_{slot}_required") and float(s.get(f"down_payment_{slot}_amount") or 0) > 0 \
+                    and not r.get(f"down_payment_{slot}_paid"):
+                keys.append(("d", y, slot))
+    if locks:
+        keys = [k for k in keys if k not in locks]
+    return keys
+
+
+def dues_summary(member):
+    years, smap = _years_settings()
+    recs = D.records_for_years(years) if years else {}
+    locks = lock_map(member["id"], years, recs=recs)
+    keys = dues_for(member, years, recs, smap, locks)
+    items = [{"t": "month", "y": k[1], "i": k[2]} if k[0] == "m" else {"t": "dp", "y": k[1], "s": k[2]} for k in keys]
+    return keys, expected_amount(member, items, smap)
 
 # ----------------------------------------------------------------------------------------
 # Pages
@@ -616,12 +679,16 @@ def hub():
     members = _members_by_id()
     ctx = {"actor": a, "methods": METHODS, "schema_ok": schema_ok(), "treasurer_id": treasurer_id(),
            "mine": [], "queue_treasurer": [], "queue_admin": [], "waiting_treasurer": [],
-           "history": [], "recent_done": []}
+           "history": [], "recent_done": [], "dues": None}
     if not schema_ok():
         return render_template("pay_hub.html", **ctx)
     sb = D.supabase
     try:
         if a["member_id"]:
+            me = D.member_by_id(a["member_id"])
+            if me:
+                dkeys, damt = dues_summary(me)
+                ctx["dues"] = {"count": len(dkeys), "amount": damt}
             mine = (sb.table("payment_requests").select("*").eq("member_id", a["member_id"])
                     .order("created_at", desc=True).limit(60).execute().data or [])
             ctx["mine"] = _decorate(mine, members)
@@ -715,7 +782,12 @@ def new_request():
                members=members if is_tr else [], error=None, form=request.form,
                pay_info=settings().get("pay_instructions") or "", other_items=[],
                now_date=D.local_now().date().isoformat())
-    ctx.update(_picker_context(target))
+    sel = None
+    if request.method == "GET" and request.args.get("dues"):
+        dkeys, _amt = dues_summary(target)
+        sel = set(dkeys)
+        ctx["dues_note"] = len(dkeys)
+    ctx.update(_picker_context(target, selected=sel))
     if request.method == "POST":
         years, smap = _years_settings()
         locks = lock_map(target_id, years)
@@ -1095,7 +1167,7 @@ def admin_settings():
         return redirect(url_for("pay.admin_settings"))
     members = D.members_all()
     return render_template("pay_settings.html", members=members, st=settings(), schema_ok=schema_ok(),
-                           treasurer_id=treasurer_id(), push_on=push_enabled(),
+                           treasurer_id=treasurer_id(), push_on=push_enabled(), push_check=diagnose_push(), rem=reminder_conf(),
                            mail_on=bool(D.mail_configured()))
 
 
@@ -1203,39 +1275,100 @@ def _recipients(event, r, actor_member_id):
     return final
 
 
-def _send_push(member_id, title, body, url):
-    """member_id None = admin devices. Returns number of devices reached."""
+def _vapid_subject():
+    sub = (os.environ.get("VAPID_SUBJECT") or "").strip()
+    if sub.startswith(("mailto:", "https://")):
+        return sub
+    if "@" in sub:
+        return "mailto:" + sub
+    return "mailto:admin@sommilitoproyash.org"
+
+
+def _send_push(member_id, title, body, url, info=None):
+    """member_id None = admin devices. Returns number of devices reached.
+    `info` (dict) is filled with {'devices': n, 'errors': [...]} for the test button."""
+    info = info if info is not None else {}
+    info.setdefault("devices", 0)
+    info.setdefault("errors", [])
     pub, priv = vapid_keys()
     if not pub:
+        info["errors"].append("সার্ভারে VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY বসানো নেই।")
         return 0
     try:
         from pywebpush import webpush, WebPushException
     except ImportError:
         D.app.logger.warning("pywebpush not installed — push skipped")
+        info["errors"].append("pywebpush প্যাকেজ ইনস্টল হয়নি (requirements.txt সহ নতুন করে Deploy করুন)।")
         return 0
     q = D.supabase.table("push_subscriptions").select("*")
     q = q.eq("role", "admin") if member_id is None else q.eq("member_id", int(member_id))
     subs = q.execute().data or []
+    info["devices"] = len(subs)
     sent = 0
     payload = json.dumps({"title": title, "body": body, "url": url}, ensure_ascii=False)
     for sub in subs:
         try:
             webpush(subscription_info={"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}},
                     data=payload, vapid_private_key=priv,
-                    vapid_claims={"sub": os.environ.get("VAPID_SUBJECT") or "mailto:admin@example.com"}, ttl=86400)
+                    vapid_claims={"sub": _vapid_subject()}, ttl=86400)
             sent += 1
         except WebPushException as e:
-            code = getattr(getattr(e, "response", None), "status_code", None)
+            resp = getattr(e, "response", None)
+            code = getattr(resp, "status_code", None)
             if code in (404, 410):      # device unsubscribed — clean up
                 try:
                     D.supabase.table("push_subscriptions").delete().eq("endpoint", sub["endpoint"]).execute()
                 except Exception:
                     pass
+                info["errors"].append("এই ডিভাইসের সাবস্ক্রিপশন মেয়াদোত্তীর্ণ — নোটিফিকেশন আবার চালু করুন।")
             else:
-                D.app.logger.warning("push failed (%s): %s", code, e)
-        except Exception:
+                txt = ""
+                try:
+                    txt = (resp.text or "")[:160] if resp is not None else ""
+                except Exception:
+                    pass
+                D.app.logger.warning("push failed (%s): %s %s", code, e, txt)
+                info["errors"].append(f"পুশ সার্ভার প্রত্যাখ্যান করেছে (HTTP {code}): {txt or str(e)[:160]}")
+        except Exception as e:
             D.app.logger.exception("push failed")
+            info["errors"].append(f"{type(e).__name__}: {str(e)[:180]}")
     return sent
+
+
+def diagnose_push():
+    """Human-readable checklist for the admin settings page: [(ok, text)]."""
+    out = []
+    pub, priv = vapid_keys()
+    try:
+        import importlib.metadata as md
+        out.append((True, "pywebpush ইনস্টল আছে (" + md.version("pywebpush") + ")"))
+    except Exception:
+        out.append((False, "pywebpush ইনস্টল নেই — নতুন requirements.txt সহ Deploy করুন"))
+    if not pub or not priv:
+        out.append((False, "VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY Render-এ বসানো নেই"))
+    else:
+        try:
+            from cryptography.hazmat.primitives.asymmetric import ec
+            from cryptography.hazmat.primitives import serialization
+            d = base64.urlsafe_b64decode(priv + "=" * (-len(priv) % 4))
+            key = ec.derive_private_key(int.from_bytes(d, "big"), ec.SECP256R1())
+            derived = _b64u(key.public_key().public_bytes(serialization.Encoding.X962,
+                                                         serialization.PublicFormat.UncompressedPoint))
+            if derived == pub.rstrip("="):
+                out.append((True, "পাবলিক ও প্রাইভেট কী জোড়া মিলেছে"))
+            else:
+                out.append((False, "পাবলিক ও প্রাইভেট কী একই জোড়ার নয় — দুটোই একই সাথে তৈরি করা কী থেকে নিন"))
+        except Exception:
+            out.append((False, "VAPID_PRIVATE_KEY পড়া যাচ্ছে না — পুরোটা, কোনো বাড়তি স্পেস/লাইন ছাড়া কপি করুন"))
+    sub = (os.environ.get("VAPID_SUBJECT") or "").strip()
+    out.append((bool(sub), "VAPID_SUBJECT = " + (sub or "বসানো নেই (mailto:আপনার@ইমেইল দিন)") +
+                ("" if not sub or sub.startswith(("mailto:", "https://")) else " → mailto: যোগ করে ব্যবহার হবে")))
+    try:
+        rows = D.supabase.table("push_subscriptions").select("role,member_id").execute().data or []
+        out.append((True, f"সার্ভারে সংরক্ষিত ডিভাইস: {len(rows)}টি (অ্যাডমিন {sum(1 for r in rows if r['role']=='admin')}, সদস্য {sum(1 for r in rows if r['role']!='admin')})"))
+    except Exception:
+        out.append((False, "push_subscriptions টেবিল নেই — Supabase-এ v7.3.0 migration Run করুন"))
+    return out
 
 
 def _deliver(event, r, actor_member_id, members):
@@ -1291,10 +1424,14 @@ def push_subscribe():
     ep, p256, au = d.get("endpoint"), keys.get("p256dh"), keys.get("auth")
     if not (isinstance(ep, str) and ep.startswith("https://") and p256 and au):
         abort(400)
-    D.supabase.table("push_subscriptions").delete().eq("endpoint", ep).execute()
-    D.supabase.table("push_subscriptions").insert({
-        "member_id": a["member_id"], "role": "admin" if a["role"] == "admin" else "member",
-        "endpoint": ep, "p256dh": p256, "auth": au, "user_agent": (request.headers.get("User-Agent") or "")[:200]}).execute()
+    try:
+        D.supabase.table("push_subscriptions").delete().eq("endpoint", ep).execute()
+        D.supabase.table("push_subscriptions").insert({
+            "member_id": a["member_id"], "role": "admin" if a["role"] == "admin" else "member",
+            "endpoint": ep, "p256dh": p256, "auth": au, "user_agent": (request.headers.get("User-Agent") or "")[:200]}).execute()
+    except Exception as e:
+        D.app.logger.exception("push subscribe failed")
+        return {"ok": False, "error": "সার্ভারে সংরক্ষণ হয়নি — Supabase-এ v7.3.0 migration Run করেছেন কি? (" + str(e)[:120] + ")"}, 500
     return {"ok": True}
 
 
@@ -1315,9 +1452,14 @@ def push_test():
     a = actor()
     if a["role"] == "viewer":
         abort(403)
-    n = _send_push(None if a["role"] == "admin" else a["member_id"], "টেস্ট নোটিফিকেশন ✅",
-                   "ফোনে নোটিফিকেশন ঠিকমতো কাজ করছে।", "/pay")
-    return {"ok": True, "sent": n}
+    info = {}
+    try:
+        n = _send_push(None if a["role"] == "admin" else a["member_id"], "টেস্ট নোটিফিকেশন ✅",
+                       "ফোনে নোটিফিকেশন ঠিকমতো কাজ করছে।", "/pay", info)
+    except Exception as e:
+        D.app.logger.exception("push test failed")
+        n, info = 0, {"devices": 0, "errors": ["সার্ভার ত্রুটি: " + str(e)[:160] + " (v7.3.0 migration Run করেছেন কি?)"]}
+    return {"ok": True, "sent": n, "devices": info.get("devices", 0), "errors": info.get("errors", [])[:3]}
 
 
 @bp.route("/admin/pay-vapid", methods=["POST"])
@@ -1358,10 +1500,23 @@ def receipt(req_id):
                            created=_local(r.get("created_at")))
 
 
+def _fetch_all(table, build=None, page=900):
+    """Supabase returns at most ~1000 rows per call — read everything page by page."""
+    out, start = [], 0
+    while True:
+        q = D.supabase.table(table).select("*")
+        if build:
+            q = build(q)
+        rows = q.range(start, start + page - 1).execute().data or []
+        out += rows
+        if len(rows) < page:
+            return out
+        start += page
+
+
 def _report_rows(args):
     members = _members_by_id()
-    rows = (D.supabase.table("payment_requests").select("*").eq("status", args["status"])
-            .order("created_at", desc=True).limit(5000).execute().data or [])
+    rows = _fetch_all("payment_requests", lambda q: q.eq("status", args["status"]).order("created_at", desc=True))
     out = []
     for r in _decorate(rows, members):
         stamp = _local(r.get("completed_at") if args["status"] == "completed" else (r.get("cancelled_at") or r.get("updated_at")))
@@ -1451,6 +1606,214 @@ def report_csv():
                     safe(tr["name"] if tr else ""), safe(r.get("cancel_reason"))])
     resp = Response("﻿" + buf.getvalue(), mimetype="text/csv")
     resp.headers["Content-Disposition"] = f"attachment; filename=payments-{D.local_now().date().isoformat()}.csv"
+    return resp
+
+
+# ----------------------------------------------------------------------------------------
+# Monthly dues reminder by push (rides on the app's existing hourly reminder scheduler)
+# ----------------------------------------------------------------------------------------
+def reminder_conf():
+    st = settings()
+    day = st.get("push_reminder_day") or "10"
+    return {"enabled": st.get("push_reminder_enabled", "1") != "0",
+            "day": int(day) if day.isdigit() and 1 <= int(day) <= 28 else 10}
+
+
+def send_due_push_reminders():
+    """Push a reminder to every member (with a registered device) who has dues. Returns counts."""
+    res = {"members": 0, "sent": 0, "skipped_no_dues": 0}
+    if not push_enabled():
+        return res
+    rows = D.supabase.table("push_subscriptions").select("member_id").eq("role", "member").execute().data or []
+    ids = sorted({int(r["member_id"]) for r in rows if r.get("member_id") is not None})
+    if not ids:
+        return res
+    years, smap = _years_settings()
+    recs = D.records_for_years(years) if years else {}
+    active = active_requests()
+    pend = {}
+    for r in active:
+        for it in (r.get("items") or []):
+            k = _item_key(it)
+            if k:
+                pend.setdefault(int(r["member_id"]), set()).add(k)
+    members = _members_by_id()
+    for mid in ids:
+        m = members.get(mid)
+        if not m or not m.get("active", True):
+            continue
+        keys = [k for k in dues_for(m, years, recs, smap) if k not in pend.get(mid, set())]
+        if not keys:
+            res["skipped_no_dues"] += 1
+            continue
+        items = [{"t": "month", "y": k[1], "i": k[2]} if k[0] == "m" else {"t": "dp", "y": k[1], "s": k[2]} for k in keys]
+        amt = "{:,.0f}".format(expected_amount(m, items, smap))
+        res["members"] += 1
+        res["sent"] += _send_push(mid, "বকেয়া চাঁদার অনুস্মারক",
+                                  f"আপনার {len(keys)}টি আইটেমের জমা বাকি (মোট {amt} ৳)। এখনই রিকোয়েস্ট পাঠাতে ট্যাপ করুন।",
+                                  "/pay/new?dues=1")
+    return res
+
+
+def push_reminder_tick():
+    """Called hourly by app.py's scheduler. Idempotent: sends at most once per month."""
+    try:
+        if not (schema_ok() and push_enabled()):
+            return {"status": "off"}
+        conf = reminder_conf()
+        now = D.local_now()
+        if not conf["enabled"] or now.hour < D.reminder_hour or now.day < conf["day"]:
+            return {"status": "not_now"}
+        key = now.strftime("%Y-%m")
+        if settings(force=True).get("push_reminder_last_month") == key:
+            return {"status": "already"}
+        set_setting("push_reminder_last_month", key)          # claim first (no double send)
+        return {"status": "ran", "result": send_due_push_reminders()}
+    except Exception:
+        D.app.logger.exception("push reminder tick failed")
+        return {"status": "error"}
+
+
+@bp.route("/admin/pay-reminder", methods=["POST"])
+@admin_only
+def admin_reminder():
+    act = request.form.get("action")
+    if act == "save":
+        day = (request.form.get("push_reminder_day") or "10").strip()
+        set_setting("push_reminder_enabled", "1" if request.form.get("push_reminder_enabled") == "1" else "0")
+        set_setting("push_reminder_day", day if day.isdigit() and 1 <= int(day) <= 28 else "10")
+        flash("পুশ রিমাইন্ডারের সেটিং সংরক্ষিত হয়েছে।", "ok")
+    elif act == "now":
+        if not push_enabled():
+            flash("আগে পুশ নোটিফিকেশন চালু করুন (VAPID কী)।", "error")
+        else:
+            try:
+                r = send_due_push_reminders()
+                flash(f"রিমাইন্ডার পাঠানো হয়েছে: বকেয়াসহ {r['members']} জন সদস্যের মধ্যে {r['sent']}টি ডিভাইসে পৌঁছেছে।", "ok")
+            except Exception as e:
+                D.app.logger.exception("manual reminder failed")
+                flash("রিমাইন্ডার পাঠানো যায়নি: " + str(e)[:150], "error")
+    return redirect(url_for("pay.admin_settings"))
+
+
+# ----------------------------------------------------------------------------------------
+# Treasurer's monthly statement
+# ----------------------------------------------------------------------------------------
+@bp.route("/pay/monthly")
+@login_required
+def monthly():
+    a = actor()
+    if a["role"] not in ("admin", "treasurer"):
+        abort(403)
+    today = D.local_now().date()
+    raw = request.args.get("month") or today.strftime("%Y-%m")
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", raw):
+        raw = today.strftime("%Y-%m")
+    y, mth = int(raw[:4]), int(raw[5:])
+    last = calendar.monthrange(y, mth)[1]
+    args = {"status": "completed", "frm": f"{y}-{mth:02d}-01", "to": f"{y}-{mth:02d}-{last:02d}", "method": "", "member": 0}
+    rows = _report_rows(args)
+    cancelled = _report_rows(dict(args, status="cancelled"))
+    cash = sum(float(r["amount"] or 0) for r in rows if r["method"] == "cash")
+    total = sum(float(r["amount"] or 0) for r in rows)
+    by_method = {}
+    for r in rows:
+        by_method[r["method_label"]] = by_method.get(r["method_label"], 0) + float(r["amount"] or 0)
+    by_day = {}
+    for r in rows:
+        by_day[r["stamp_date"]] = by_day.get(r["stamp_date"], 0) + float(r["amount"] or 0)
+    pend = active_requests()
+    pend_amt = 0.0
+    if pend:
+        full = _fetch_all("payment_requests", lambda q: q.in_("status", list(ACTIVE)))
+        pend_amt = sum(float(r.get("amount") or 0) for r in full)
+    pm = (y, mth - 1) if mth > 1 else (y - 1, 12)
+    nm = (y, mth + 1) if mth < 12 else (y + 1, 1)
+    members = _members_by_id()
+    tr = members.get(treasurer_id() or -1)
+    return render_template("pay_monthly.html", rows=rows, total=total, cash=cash, online=total - cash,
+                           by_method=sorted(by_method.items()), by_day=sorted(by_day.items()),
+                           cancelled=len(cancelled), pending_n=len(pend), pending_amt=pend_amt,
+                           month_label=f"{MONTHS_BN[mth - 1]} {y}", prev=f"{pm[0]}-{pm[1]:02d}", next=f"{nm[0]}-{nm[1]:02d}",
+                           cur=raw, now=D.local_now(), treasurer=tr, actor=a)
+
+
+# ----------------------------------------------------------------------------------------
+# Admin: audit log page + data backup
+# ----------------------------------------------------------------------------------------
+@bp.route("/admin/pay-audit")
+@admin_only
+def audit():
+    action = request.args.get("action") if request.args.get("action") in ACTION_LABEL else ""
+    role = request.args.get("role") if request.args.get("role") in ROLE_LABEL else ""
+    rid = request.args.get("req") or ""
+    q = D.supabase.table("payment_events").select("*")
+    if action:
+        q = q.eq("action", action)
+    if role:
+        q = q.eq("actor_role", role)
+    if rid.isdigit():
+        q = q.eq("request_id", int(rid))
+    events = q.order("created_at", desc=True).limit(300).execute().data or []
+    ids = sorted({int(e["request_id"]) for e in events})
+    reqs = {}
+    if ids:
+        for r in D.supabase.table("payment_requests").select("id,member_id,amount,status").in_("id", ids).execute().data or []:
+            reqs[int(r["id"])] = r
+    members = _members_by_id()
+    for e in events:
+        r = reqs.get(int(e["request_id"])) or {}
+        e["req"] = r
+        e["member"] = members.get(int(r["member_id"])) if r.get("member_id") else None
+        e["actor"] = members.get(int(e["actor_member_id"])) if e.get("actor_member_id") else None
+    return render_template("pay_audit.html", events=events, actions=ACTION_LABEL, roles=ROLE_LABEL,
+                           f={"action": action, "role": role, "req": rid})
+
+
+_BACKUP_TABLES = ["members", "years", "annual_settings", "annual_records", "payment_requests", "payment_events",
+                  "payment_settings", "dps_accounts", "dps_payments", "fdr_investments", "fund_settings",
+                  "investment_settings", "committee", "meetings"]
+
+
+def _cell(v):
+    if isinstance(v, (dict, list)):
+        v = json.dumps(v, ensure_ascii=False)
+    v = "" if v is None else str(v)
+    return ("'" + v) if v[:1] in ("=", "+", "-", "@") else v
+
+
+@bp.route("/admin/pay-backup", methods=["POST"])
+@admin_only
+def backup():
+    """One ZIP of CSV files (opens in Excel). Passwords/PIN hashes are NOT included."""
+    buf = io.BytesIO()
+    notes = [f"সম্মিলিত প্রয়াস — ডেটা ব্যাকআপ, {D.local_now().strftime('%Y-%m-%d %H:%M')} (ঢাকা সময়)",
+             "এই ফাইলে সদস্যদের ব্যক্তিগত তথ্য আছে — নিরাপদ জায়গায় রাখুন, কাউকে ফরোয়ার্ড করবেন না।",
+             "পাসওয়ার্ড/পিনের হ্যাশ ইচ্ছা করেই বাদ দেওয়া হয়েছে।", ""]
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for t in _BACKUP_TABLES:
+            try:
+                rows = _fetch_all(t)
+            except Exception:
+                notes.append(f"{t}: পাওয়া যায়নি (বাদ)")
+                continue
+            cols = []
+            for r in rows:
+                for k in r:
+                    kl = k.lower()
+                    if k not in cols and not ("hash" in kl or "password" in kl or kl in ("pin", "login_pin")):
+                        cols.append(k)
+            out = io.StringIO()
+            w = csv.writer(out)
+            w.writerow(cols)
+            for r in rows:
+                w.writerow([_cell(r.get(c)) for c in cols])
+            z.writestr(f"{t}.csv", "\ufeff" + out.getvalue())
+            notes.append(f"{t}: {len(rows)}টি সারি")
+        z.writestr("README.txt", "\n".join(notes))
+    resp = Response(buf.getvalue(), mimetype="application/zip")
+    resp.headers["Content-Disposition"] = f"attachment; filename=sommilito-backup-{D.local_now().date().isoformat()}.zip"
+    resp.headers["Cache-Control"] = "no-store"
     return resp
 
 

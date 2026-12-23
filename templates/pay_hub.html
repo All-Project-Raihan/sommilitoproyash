@@ -17,12 +17,17 @@
     {% if actor.role in ('member','treasurer') %}<a class="button pay-primary" href="/pay/new">➕ নতুন জমার রিকোয়েস্ট</a>{% endif %}
     {% if actor.role=='treasurer' %}<a class="button" href="/pay/new">🧾 ক্যাশ/অন্য সদস্যের পক্ষে এন্ট্রি</a>{% endif %}
     {% if actor.role=='admin' %}<a class="button" href="/admin/pay-settings">⚙️ কোষাধ্যক্ষ, লগইন ও পাসওয়ার্ড ব্যবস্থাপনা</a>{% endif %}
-    {% if actor.role in ('admin','treasurer') %}<a class="button" href="/pay/report">📊 রিপোর্ট ও এক্সপোর্ট</a>{% endif %}
+    {% if actor.role in ('admin','treasurer') %}<a class="button" href="/pay/monthly">🗓️ মাসিক হিসাব</a><a class="button" href="/pay/report">📊 রিপোর্ট ও এক্সপোর্ট</a>{% endif %}
+    {% if actor.role=='admin' %}<a class="button" href="/admin/pay-audit">🕵️ অডিট লগ</a>{% endif %}
     {% if actor.role in ('member','treasurer') %}<a class="button" href="/me/password">🔑 পাসওয়ার্ড পরিবর্তন</a>{% endif %}
   </div>
   <p class="pay-note">নিয়ম: সদস্য জমা দিয়ে রিকোয়েস্ট পাঠান → কোষাধ্যক্ষ যাচাই করে ফরোয়ার্ড করেন → অ্যাডমিন চূড়ান্ত অনুমোদন দিলে হিসাব আপডেট হয় ও সবার জন্য দেখা যায়।</p>
 </section>
 
+{% if dues and dues.count %}
+<section class="panel pay-dues"><h2>⚠️ আপনার বকেয়া</h2><p><b>{{dues.count}}টি</b> মাস/আইটেম বাকি — মোট <b>{{dues.amount|money}} ৳</b>{% if dues.count %} (চলতি মাস পর্যন্ত){% endif %}</p>
+<p><a class="button pay-primary" href="/pay/new?dues=1">⚡ বকেয়াগুলো দিয়ে রিকোয়েস্ট পাঠান</a></p></section>
+{% elif dues %}<section class="panel pay-dues ok"><h2>✅ আপনার কোনো বকেয়া নেই</h2><p class="pay-note">চলতি মাস পর্যন্ত সব জমা আছে। ধন্যবাদ!</p></section>{% endif %}
 {% if actor.role in ('member','treasurer','admin') %}
 <section class="panel" id="push-box"><h2>🔔 ফোনে নোটিফিকেশন</h2><p class="pay-note push-msg">লোড হচ্ছে…</p>
 <p class="pay-actions"><button type="button" class="button pay-primary push-on" hidden>🔔 নোটিফিকেশন চালু করুন</button><button type="button" class="button push-off" hidden>🔕 বন্ধ করুন</button><button type="button" class="button push-test" hidden>টেস্ট পাঠান</button></p></section>
@@ -65,4 +70,4 @@
 {% else %}<p class="pay-empty">এখনো কিছু নেই।</p>{% endfor %}
 </section>
 {% endblock %}
-{% block scripts %}<script src="/static/push.js?v=7.3.0"></script>{% endblock %}
+{% block scripts %}<script src="/static/push.js?v=7.4.0"></script>{% endblock %}
