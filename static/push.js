@@ -21,6 +21,19 @@
   }).then(function (r) {
     if (!r) return; reg = r;
     return reg.pushManager.getSubscription().then(function (sub) {
+      // Subscription made with an older/different VAPID key -> drop it and re-subscribe with the current key
+      var want = b64(keyInfo.key);
+      if (sub && sub.options && sub.options.applicationServerKey && Notification.permission === 'granted') {
+        var have = new Uint8Array(sub.options.applicationServerKey), same = have.length === want.length;
+        for (var i = 0; same && i < have.length; i++) if (have[i] !== want[i]) same = false;
+        if (!same) {
+          var oldEp = sub.endpoint;
+          return sub.unsubscribe().then(function () { return post('/pay/push/unsubscribe', { endpoint: oldEp }); })
+            .then(function () { return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want }); })
+            .then(function (ns) { return post('/pay/push/subscribe', ns.toJSON()); })
+            .then(function () { say('🔔 নোটিফিকেশন নতুন কী দিয়ে আবার চালু করা হয়েছে। এবার টেস্ট পাঠান।'); show('on'); });
+        }
+      }
       if (Notification.permission === 'denied') { say('ব্রাউজারে এই সাইটের নোটিফিকেশন বন্ধ (Blocked)। ব্রাউজারের সাইট সেটিংস থেকে Allow করুন।'); return; }
       say(sub ? '🔔 এই ডিভাইসে নোটিফিকেশন চালু আছে।' : 'নতুন রিকোয়েস্ট বা আপডেট হলে ফোনে জানতে নোটিফিকেশন চালু করুন।');
       show(sub ? 'on' : 'off');

@@ -1,3 +1,6 @@
+## Version 7.4.1
+- **Push fix:** if a device's saved subscription was made with an older VAPID key (server answers HTTP 403 "VAPID credentials ... do not correspond"), the 💳 জমা page now drops it and re-subscribes automatically with the current key.
+
 ## Version 7.4.0
 - **⚡ Dues quick-pay:** 💳 জমা page shows "আপনার বকেয়া" (unpaid months up to the current month + required down payments) with one button that opens the request form pre-ticked. Also a button on the member's own page. Treasurer can use `?member_id=X&dues=1` for on-behalf entry.
 - **⏰ Monthly push reminder** to members with dues (only those with a device registered). Admin → জমা → সেটিংস: on/off, day of month, "এখনই পাঠান". Sends once per month (idempotent), runs from the existing hourly scheduler.
