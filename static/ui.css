@@ -193,3 +193,6 @@ html[data-theme="dark"] .sp-user{background:#1e293b;color:#e2e8f0}html[data-them
 @media print{.sp-user{display:none!important}}
 
 .mp-idle{--mp-color:#94a3b8}.mp-idle-text{color:#64748b;font-size:.85em}
+
+.streak-badge.streak-due{background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;line-height:1.5;white-space:normal}
+html[data-theme="dark"] .streak-badge.streak-due{background:#450a0a;color:#fecaca;border-color:#7f1d1d}

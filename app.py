@@ -49,7 +49,7 @@ app.config.update(
 IDLE_TIMEOUT_SECONDS = int(os.environ.get("IDLE_TIMEOUT_SECONDS", "600"))  # 10 minutes
 IDLE_GRACE_SECONDS = 120   # server allows a little extra; the browser enforces the strict 10 minutes
 IDLE_WARNING_SECONDS = 60  # browser shows a "still there?" warning this long before logout
-ASSET_VERSION = "7.4.2"
+ASSET_VERSION = "7.4.3"
 
 # Tiny guard injected into every HTML page. If the browser restores a page from its
 # back/forward cache (e.g. after Logout -> Back), it forces a fresh request, so the
@@ -1471,12 +1471,16 @@ def member(member_id):
     # "Zero Arrear" streak badge — a little positive reinforcement for members
     # who are fully paid up.
     zero_arrear_badge = None
+    arrear_badge_kind = "ok"
     sorted_summaries = sorted(member_year_summaries, key=lambda x: x["year"])
-    if sorted_summaries:
-        if all(x["arrear"] <= 0 for x in sorted_summaries):
-            zero_arrear_badge = "\u09b6\u09c1\u09b0\u09c1 \u09a5\u09c7\u0995\u09c7 \u09a8\u09bf\u09df\u09ae\u09bf\u09a4 \u2b50"
-        elif sorted_summaries[-1]["arrear"] <= 0:
-            zero_arrear_badge = "\u098f\u0987 \u09ac\u099b\u09b0 \u09b8\u09ac \u099a\u09be\u0981\u09a6\u09be \u09aa\u09b0\u09bf\u09b6\u09cb\u09a7\u09bf\u09a4 \u2705"
+    due_years = [x for x in sorted_summaries if x["arrear"] > 0]
+    if due_years:
+        total_due = sum(x["arrear"] for x in due_years)
+        parts = ", ".join("{} সালে {:,.0f} ৳".format(x["year"], x["arrear"]) for x in due_years)
+        zero_arrear_badge = "⚠️ মোট বকেয়া {:,.0f} ৳ ({})".format(total_due, parts)
+        arrear_badge_kind = "due"
+    elif any(x["paid"] > 0 for x in sorted_summaries):
+        zero_arrear_badge = "সব বছরের চাঁদা পরিশোধিত — কোনো বকেয়া নেই ✅"
 
     # Milestone timeline: association founding year + recorded meetings,
     # sorted chronologically (moved here from the home page per request).
@@ -1497,7 +1501,7 @@ def member(member_id):
                            year=year, paid=paid, arrear=arrear, down=down,
                            grand_paid=grand_paid, grand_arrear=grand_arrear, grand_down=grand_down,
                            member_year_summaries=member_year_summaries,
-                           zero_arrear_badge=zero_arrear_badge, milestones=milestones,
+                           zero_arrear_badge=zero_arrear_badge, arrear_badge_kind=arrear_badge_kind, milestones=milestones,
                            setting=setting, admin=session.get("admin", False), comments=comments_for(member_id),
                            bank_balance=bank_balance(), fdrs=fdrs, dps=dps,
                            total_fdr=total_fdr, total_dps_installment=total_dps_installment,

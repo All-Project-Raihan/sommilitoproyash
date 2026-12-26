@@ -1,3 +1,6 @@
+## Version 7.4.3
+- **FIX:** member page status badge looked only at the latest year, so a member with dues in older years still saw "এই বছর সব চাঁদা পরিশোধিত". Now it uses ALL years: shows red "মোট বকেয়া X ৳ (year-wise)" when any dues exist, green "সব বছরের চাঁদা পরিশোধিত" when none, and nothing when no payments/mandatory months exist yet.
+
 ## Version 7.4.2
 - Progress bars: a year with **no Mandatory month yet** now shows a grey bar ("এখনো কোনো মাস চালু হয়নি") instead of a misleading full green bar; member page ring/note likewise. Once months are made Mandatory, colours work as before.
 
