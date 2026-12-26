@@ -1212,3 +1212,5 @@ html[data-theme="dark"] .milestone-item{background-color:#1e293b!important;color
   .id-card{box-shadow:none;color:#0f172a;background:#fff;border:2px solid #0f766e}
   .id-card .id-card-org,.id-card h2,.id-card p{color:#0f172a}
 }
+
+.progress-ring .ring-idle{stroke:#94a3b8}

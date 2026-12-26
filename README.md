@@ -1,3 +1,6 @@
+## Version 7.4.2
+- Progress bars: a year with **no Mandatory month yet** now shows a grey bar ("এখনো কোনো মাস চালু হয়নি") instead of a misleading full green bar; member page ring/note likewise. Once months are made Mandatory, colours work as before.
+
 ## Version 7.4.1
 - **Push fix:** if a device's saved subscription was made with an older VAPID key (server answers HTTP 403 "VAPID credentials ... do not correspond"), the 💳 জমা page now drops it and re-subscribes automatically with the current key.
 

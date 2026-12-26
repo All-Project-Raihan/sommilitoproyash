@@ -191,3 +191,5 @@ html[data-theme="dark"] .sp-nav-install{background:#166534;color:#fff;border:1px
 html[data-theme="dark"] .sp-user{background:#1e293b;color:#e2e8f0}html[data-theme="dark"] .sp-user-tx small{color:#94a3b8}
 @media (max-width:520px){.sp-user{max-width:100%}.sp-user-tx small{display:none}}
 @media print{.sp-user{display:none!important}}
+
+.mp-idle{--mp-color:#94a3b8}.mp-idle-text{color:#64748b;font-size:.85em}
